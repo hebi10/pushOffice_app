@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
     borderWidth: uiSizes.borderWidth,
     gap: uiSpacing.sm,
   },
-  compactPanel: { maxWidth: 340, borderRadius: 16 },
+  compactPanel: { maxWidth: 280, borderRadius: 16 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: uiSpacing.sm },
   iconWrap: {
     width: 40,
