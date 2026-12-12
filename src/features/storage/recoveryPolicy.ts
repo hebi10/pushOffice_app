@@ -82,3 +82,11 @@ export function subscribeOnActive(source: {addEventListener(event: 'change', lis
   const subscription = source.addEventListener('change', state => { if (state === 'active') refresh(); });
   return () => subscription.remove();
 }
+
+/** Only storage migration may mark a source pending. Local-only installs have no source to retry. */
+export async function retryPendingSource(
+  read: () => Promise<LegacyCloudState | null>, recover: () => Promise<LegacyCloudState | null>,
+): Promise<LegacyCloudState | null> {
+  const current = await read();
+  return current?.pending ? recover() : current;
+}
