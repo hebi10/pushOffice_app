@@ -21,6 +21,7 @@ import { showError } from '@/src/components/ui/toast';
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { ForegroundRequest, runForegroundRequest } from '@/src/features/notifications/foregroundRequest';
+import { PlayUpdateDialog } from '@/src/features/playUpdate/PlayUpdateDialog';
 import { AppState, RefreshControl, ScrollView, Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { uiRadii, uiSizes, uiSpacing, uiTypography } from '@/src/lib/designTokens';
 export default function HomeScreen() {
@@ -388,6 +389,7 @@ export default function HomeScreen() {
           else void PushOfficeNative.openNotificationAccessSettings().catch(e => showError(e, '알림 접근 설정을 열지 못했습니다.'));
         }}
       />
+        <PlayUpdateDialog blocked={showNotificationDisclosure || candidateBusy !== null || busy || schedules.isLoading} />
       </>
     );
 
