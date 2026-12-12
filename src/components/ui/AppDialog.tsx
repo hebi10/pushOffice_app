@@ -15,6 +15,8 @@ type AppDialogProps = {
   onConfirm: () => void;
   onDismiss: () => void;
   showCancel?: boolean;
+  confirmDisabled?: boolean;
+  variant?: 'standard' | 'compact';
 };
 
 export function AppDialog({
@@ -27,16 +29,20 @@ export function AppDialog({
   onConfirm,
   onDismiss,
   showCancel = true,
+  confirmDisabled = false,
+  variant = 'standard',
 }: AppDialogProps) {
   const { colors } = useTheme();
   const layout = useAdaptiveLayout();
+  const compact = variant === 'compact';
   const actionColor = destructive ? colors.danger : colors.primary;
   const actionTextColor = destructive ? colors.onDanger : colors.onPrimary;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, compact && styles.compactOverlay]}>
         <Pressable
+          importantForAccessibility={compact ? 'no' : 'auto'}
           accessibilityLabel="대화상자 닫기"
           accessibilityRole="button"
           style={StyleSheet.absoluteFill}
@@ -44,16 +50,18 @@ export function AppDialog({
         />
         <View
           accessibilityViewIsModal
-          style={[styles.panel, { backgroundColor: colors.surface, borderColor: colors.surfaceBorder }]}
+          style={[styles.panel, compact && styles.compactPanel, { backgroundColor: colors.surface, borderColor: colors.surfaceBorder }]}
         >
           <View style={styles.heading}>
-            <View style={[styles.iconWrap, { backgroundColor: colors.inputBackground }]}>
-              <Ionicons
-                name={destructive ? 'trash-outline' : 'information-circle-outline'}
-                size={22}
-                color={destructive ? colors.danger : colors.textSecondary}
-              />
-            </View>
+            {!compact && (
+              <View style={[styles.iconWrap, { backgroundColor: colors.inputBackground }]}>
+                <Ionicons
+                  name={destructive ? 'trash-outline' : 'information-circle-outline'}
+                  size={22}
+                  color={destructive ? colors.danger : colors.textSecondary}
+                />
+              </View>
+            )}
             <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{title}</Text>
           </View>
           <ScrollView style={styles.messageScroll} showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
@@ -73,9 +81,11 @@ export function AppDialog({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={confirmLabel}
+              accessibilityState={confirmDisabled ? { disabled: true } : undefined}
               accessibilityHint={destructive ? "선택하면 삭제 확인 작업을 실행합니다." : undefined}
+              disabled={confirmDisabled}
               onPress={onConfirm}
-              style={[styles.action, layout.stackDialogActions && styles.stackedAction, { backgroundColor: actionColor, borderColor: actionColor }]}
+              style={[styles.action, layout.stackDialogActions && styles.stackedAction, { backgroundColor: actionColor, borderColor: actionColor }, confirmDisabled && styles.disabledAction]}
             >
               <Text style={[styles.label, { color: actionTextColor }]}>{confirmLabel}</Text>
             </Pressable>
@@ -93,6 +103,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: uiSpacing.lg,
   },
+  compactOverlay: { backgroundColor: 'rgba(0,0,0,0.48)' },
   panel: {
     width: '100%',
     maxWidth: uiSizes.dialogMaxWidth,
@@ -103,6 +114,7 @@ const styles = StyleSheet.create({
     borderWidth: uiSizes.borderWidth,
     gap: uiSpacing.sm,
   },
+  compactPanel: { maxWidth: 280, borderRadius: 16 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: uiSpacing.sm },
   iconWrap: {
     width: 40,
@@ -117,6 +129,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'stretch', gap: uiSpacing.xs + 2, marginTop: uiSpacing.xs },
   stackedActions: { flexDirection:'column' },
   stackedAction: { flex:0 },
+  disabledAction: { opacity: 0.5 },
   action: {
     flex: 1,
     minHeight: uiSizes.touchMinHeight,

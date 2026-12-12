@@ -1,4 +1,9 @@
 {
   "platforms": ["android"],
-  "android": { "modules": ["expo.modules.pushoffice.PushOfficeNativeModule"] }
+  "android": {
+    "modules": [
+      "expo.modules.pushoffice.PushOfficeNativeModule",
+      "expo.modules.pushoffice.PushOfficePlayUpdatesModule"
+    ]
+  }
 }
