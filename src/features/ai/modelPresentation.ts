@@ -1,3 +1,31 @@
+type DeviceModel = {
+  title: string; engine: 'AICore' | 'LiteRT-LM'; selected: boolean; state: string;
+  totalMemoryMb?: number; minAvailableMb?: number; memoryReady?: boolean;
+};
+
+export function insufficientDeviceRam(model: DeviceModel): boolean {
+  return model.engine === 'LiteRT-LM' && (model.totalMemoryMb ?? 0) > 0
+    && (model.totalMemoryMb ?? 0) < (model.minAvailableMb ?? 0);
+}
+
+export function modelMemoryHint(model: DeviceModel): string {
+  if (insufficientDeviceRam(model)) return '기기 전체 RAM이 실행 기준보다 작습니다. 더 작은 모델을 선택해 주세요.';
+  return model.engine === 'LiteRT-LM' && model.memoryReady === false
+    ? '현재 여유 RAM이 부족합니다. 다른 앱을 닫거나 작은 모델을 선택해 주세요.' : '';
+}
+
+export function selectedAiStatus(model: DeviceModel | null) {
+  if (!model?.selected) return { status: 'unavailable', title: '', message: '기본 모델 상태를 확인하지 못했습니다.' };
+  const memory = modelMemoryHint(model);
+  const ready = model.engine === 'AICore' ? model.state === 'available'
+    : model.state === 'installed' && !memory && model.memoryReady === true;
+  return {
+    status: ready ? 'available' : 'unavailable',
+    title: model.title,
+    message: ready ? '사용 가능' : memory || '모델 관리에서 설치 및 지원 상태를 확인해 주세요.',
+  };
+}
+
 /** Display only device-reported model measurements; never substitute example results. */
 export function downloadPercent(downloaded: number, total: number): number | null {
   if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(downloaded)) return null;

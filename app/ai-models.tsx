@@ -4,7 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import { AppDialog } from '@/src/components/ui/AppDialog';
 import { AssistantButton, AssistantCard, AssistantTextField, assistantStyles as s } from '@/src/components/AssistantUI';
 import { uiSizes, uiSpacing, uiTypography } from '@/src/lib/designTokens';
-import { describeInferenceMetrics, describeModelTest, downloadPercent } from '@/src/features/ai/modelPresentation';
+import { describeInferenceMetrics, describeModelTest, downloadPercent, insufficientDeviceRam, modelMemoryHint } from '@/src/features/ai/modelPresentation';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { PushOfficeNative, type AiModelInfo, type AiModelTestResult } from '@/modules/push-office-native';
 
@@ -17,7 +17,8 @@ function isReady(model: AiModelInfo) {
 }
 function hasRuntimeMemory(model: AiModelInfo) { return model.memoryReady !== false; }
 function modelStatus(model: AiModelInfo) {
-  if (isReady(model)) return '사용 준비됨';
+  if (insufficientDeviceRam(model)) return '기기 RAM 부족';
+  if (isReady(model)) return hasRuntimeMemory(model) ? '사용 준비됨' : '설치됨 · 여유 RAM 부족';
   if (model.state === 'downloadable') return '설치 가능';
   if (model.state==='downloading') return '다운로드 중 · ' + showProgress(model);
   if (model.state === 'verifying') return '무결성 검사 중';
@@ -172,7 +173,7 @@ export default function AiModelsScreen() {
       <ScrollView style={{flex:1,backgroundColor:colors.background}} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <AssistantCard title="기기 AI 모델 비교" icon="layers-outline" compact>
           <Text style={[styles.copy,{color:colors.textSecondary}]}>
-            Gemini Nano는 Android AICore가 관리합니다. 다른 4종은 사용자가 Wi-Fi에서 직접 설치합니다.
+            Gemini Nano는 Android AICore가 관리합니다. 나머지 4종은 설치를 누르면 Wi-Fi로 Hugging Face에서 받습니다. 입력과 결과는 기기에서 처리하며, 모델을 삭제해도 일정은 유지됩니다.
             파일 크기는 예상 용량이며 실제 테스트 속도는 이 기기에서 측정한 값만 표시합니다.
           </Text>
           <Text style={[styles.caption,{color:colors.textSecondary}]}>
@@ -222,7 +223,7 @@ export default function AiModelsScreen() {
               {model.id !== 'gemini-nano' && typeof model.minAvailableMb === 'number' ? (
                 <Text style={[styles.caption,{color:model.memoryReady === false ? colors.danger : colors.textSecondary}]}>
                   {'권장 실행 여유 RAM ' + model.minAvailableMb.toLocaleString('ko-KR') + 'MB'}
-                  {model.memoryReady === false ? ' · 현재 RAM 부족, 실행 전 앱을 정리하거나 작은 모델을 선택해 주세요.' : ''}
+                  {modelMemoryHint(model) ? ' · ' + modelMemoryHint(model) : ''}
                   {!ready && model.storageReady === false ? '\n다운로드에 필요한 여유 저장 공간이 부족할 수 있습니다.' : ''}
                 </Text>
               ) : null}
@@ -253,7 +254,7 @@ export default function AiModelsScreen() {
               {(model.state==='error' || model.state==='unavailable' || model.state==='downloading' || model.state==='verifying') && model.message ? (
                 <Text style={[styles.caption,{color:colors.textSecondary}]}>{model.message}</Text>
               ) : null}
-              {canInstall ? (
+              {canInstall && !insufficientDeviceRam(model) ? (
                 <AssistantButton label={model.state==='error'?'모델 다운로드 재시도':'모델 다운로드'}
                   icon="download-outline" secondary disabled={Boolean(busyId) || listState !== 'ready'} busy={busyId===model.id}
                   onPress={()=>{void action(model.id,()=>model.id==='gemini-nano'

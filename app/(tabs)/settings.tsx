@@ -1,3 +1,4 @@
+import { selectedAiStatus } from '@/src/features/ai/modelPresentation';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -48,6 +49,7 @@ export default function SettingsScreen() {
     const [changePage, setChangePage] = useState(0);
     const [mergeExclusions, setMergeExclusions] = useState(false);
     const [schedulesOnly, setSchedulesOnly] = useState(false);
+    const [selectedAi, setSelectedAi] = useState(() => selectedAiStatus(null));
     const [ai, setAi] = useState<AiStatus>({ status: 'error', message: '기기 지원 상태를 확인하고 있습니다.' });
     const [aiDownloading, setAiDownloading] = useState(false);
     const [aiChecking, setAiChecking] = useState(false);
@@ -81,6 +83,10 @@ export default function SettingsScreen() {
       if (aiDownloadInFlight.current) return;
       const requestId = ++aiStatusSequence.current;
       setAiChecking(true);
+      setSelectedAi(selectedAiStatus(null));
+      void PushOfficeNative.getSelectedAiModel().then(selectedAiStatus).then(value => {
+        if (requestId === aiStatusSequence.current) setSelectedAi(value);
+      }).catch(() => { /* AICore download support is checked independently. */ });
       try {
         const result = await PushOfficeNative.getAiStatus();
         if (requestId === aiStatusSequence.current && !aiDownloadInFlight.current) {
@@ -132,6 +138,12 @@ export default function SettingsScreen() {
       try {
         const result = await PushOfficeNative.downloadAiModel();
         setAi(result);
+        if (result.status === 'available') {
+          const revision = aiStatusSequence.current;
+          void PushOfficeNative.getSelectedAiModel().then(selectedAiStatus).then(value => {
+            if (revision === aiStatusSequence.current) setSelectedAi(value);
+          }).catch(() => {});
+        }
         if (result.status === 'error') setNotice({ title: '기기 AI 다운로드', message: result.message });
       } catch {
         const failure: AiStatus = {
@@ -513,7 +525,7 @@ export default function SettingsScreen() {
                         <Text style={{ color: colors.textSecondary }}>{item.sourceApp} · {item.analysis === 'on_device_ai' ? '기기 AI 분석' : '기본 규칙 분석'}</Text>
                         <Text style={{ color: colors.text }}>{item.excerpt}</Text>
                         <View style={{ gap: uiSpacing.xs }}>
-                          {item.triage === 'confirmed_candidate' && item.startAt !== null && item.analysis === 'local_rules' && ai.status === 'available' ? (
+                          {item.triage === 'confirmed_candidate' && item.startAt !== null && item.analysis === 'local_rules' && selectedAi.status === 'available' ? (
                             <AssistantButton label="기기 AI로 다시 분석" icon="sparkles-outline" secondary busy={refiningSuggestionId === item.id} onPress={() => { void refineSuggestion(item.id); }} />
                           ) : null}
                           <AssistantButton label={item.triage === 'needs_confirmation' ? '날짜·시간 확인' : '검토 후 저장'} icon="checkmark-outline" onPress={() => { void reviewSuggestion(item.id); }} />
@@ -541,7 +553,7 @@ export default function SettingsScreen() {
               </SettingsGroup>
               <SettingsGroup title="기기 내 음성과 AI" icon="mic-outline">
                 <SettingsActionRow icon="layers-outline" title="기기 AI 모델 관리"
-                  description="5종 모델 설치·테스트·선택"
+                  description={aiChecking ? '기본 모델 확인 중' : ['5종 모델 설치·테스트·선택', selectedAi.title, selectedAi.message].filter(Boolean).join(' · ')}
                   onPress={() => router.push('/ai-models')} />
                 <SettingsStatusRow
                   icon="sparkles-outline"
@@ -557,7 +569,7 @@ export default function SettingsScreen() {
                     onPress={() => { void downloadAi(); }}
                   />
                 ) : null}
-                {ai.status !== 'available' ? (
+                {ai.status !== 'available' || selectedAi.status !== 'available' ? (
                   <SettingsActionRow
                     icon="refresh-outline"
                     title="기기 AI 상태 다시 확인"

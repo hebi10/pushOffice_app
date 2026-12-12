@@ -150,6 +150,7 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   requestPinWidget(kind: 'small' | 'agenda'): Promise<boolean>;
   getAiStatus(): Promise<AiStatus>;
   downloadAiModel(): Promise<AiStatus>;
+  getSelectedAiModel(): Promise<AiModelInfo | null>;
   listAiModels(): Promise<AiModelInfo[]>;
   downloadAiModelById(id: string): Promise<AiModelActionResult>;
   removeAiModel(id: string): Promise<AiModelActionResult>;
@@ -206,6 +207,7 @@ export const PushOfficeNative: PushOfficeNativeModule = native ?? ({
   requestPinWidget: unavailable,
   getAiStatus: async () => ({ status: 'unavailable', message: '기기 AI는 지원되는 Android 기기에서 사용할 수 있습니다.' }),
   downloadAiModel: unavailable,
+  getSelectedAiModel: async () => null,
   listAiModels: async () => [],
   downloadAiModelById: unavailable,
   removeAiModel: unavailable,

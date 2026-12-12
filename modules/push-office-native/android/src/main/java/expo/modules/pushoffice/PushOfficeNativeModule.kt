@@ -265,6 +265,7 @@ class PushOfficeNativeModule : Module() {
       }
     }
     AsyncFunction("getAiStatus") Coroutine { -> NanoClient.status() }
+    AsyncFunction("getSelectedAiModel") Coroutine { -> AiModelDownloadStore.selectedModel(context) }
     AsyncFunction("listAiModels") Coroutine { -> AiModelDownloadStore.list(context) }
     AsyncFunction("downloadAiModelById") Coroutine { id: String -> AiModelDownloadStore.download(context,id) }
     AsyncFunction("removeAiModel") Coroutine { id: String -> AiModelDownloadStore.remove(context,id) }

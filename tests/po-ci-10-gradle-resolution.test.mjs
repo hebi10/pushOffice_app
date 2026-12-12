@@ -45,6 +45,8 @@ test('CI-only bounded recovery for the exact observed Maven 429', {skip:!availab
   assert.match(result.output,/HTTP 429 before tests/);
   assert.match(result.args,/:push-office-native:connectedDebugAndroidTest/);
   assert.match(result.args,/Fixture/);
+  const head=run([{code:1,log:retryable.replace('Could not GET','Could not HEAD')},{code:0,log:'BUILD SUCCESSFUL'}]);
+  assert.equal(head.status,0);assert.equal(head.count,2);
   const repeated=run(Array.from({length:3},()=>({code:7,log:retryable})));
   assert.equal(repeated.status,7);assert.equal(repeated.count,3);
 });
@@ -67,5 +69,6 @@ test('included React Native and Expo plugin classpaths consult the Google Centra
   const script=readFileSync(new URL('../.github/ci/kotlin-compiler-mirror.init.gradle',import.meta.url),'utf8');
   assert.match(script,/gradle.beforeSettings[\s\S]*'gradle-plugin', 'expo-gradle-plugin'[\s\S]*addCentralMirror\(settings.pluginManagement.repositories\)/);
   assert.match(script,/https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\//);
+  assert.match(script,/settings.settingsDir.name == 'android'[\s\S]*repositories.gradlePluginPortal\(\)/);
   assert.doesNotMatch(script,/repositories\.clear\(|allowInsecureProtocol/);
 });
