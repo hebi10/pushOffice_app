@@ -38,3 +38,12 @@ test('backup retains exclusions, including old v1 payload compatibility',async()
   for(const bad of [[start,start],[-1],[1.1],null]) assert.throws(()=>normalizeExcludedStarts(bad));
   await assert.rejects(createLocalBackup([{...series,repeatType:'none'}],settings,checksum),/제외 회차/);
 });
+
+test('refetch preserves a draft until the target changes or a pristine form receives a new row', async()=>{
+  const {refreshDraft}=await import('../src/features/schedules/scheduleCodec.ts');
+  assert.equal(refreshDraft(true,true,true),false);
+  assert.equal(refreshDraft(true,false,true),false);
+  assert.equal(refreshDraft(true,false,false),true);
+  assert.equal(refreshDraft(true,true,false),false);
+  assert.equal(refreshDraft(false,true,true),true);
+});

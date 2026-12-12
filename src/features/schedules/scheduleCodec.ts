@@ -37,6 +37,7 @@ export function toNativeSchedule(value: object): NativeSchedule {
         ...(s.category === undefined ? {} : { category: normalizeScheduleCategory(s.category) }),
         ...(s.reminderOffsets === undefined ? {} : { reminderOffsets: normalizeReminderOffsets(s.reminderOffsets) }),
         ...(s.completedAt === undefined ? {} : { completedAt: normalizeCompletedAt(s.completedAt) }),
+        ...(s.originId != null && s.originAt != null ? {originId: s.originId, originAt: s.originAt} : {}),
         ...(s.excludedStarts === undefined ? {} : { excludedStarts: normalizeExcludedStarts(s.excludedStarts) }),
         repeatType: s.repeatType ?? 'none', notificationEnabled: s.notificationEnabled ?? false,
         notificationId: s.notificationId ?? null, sourceText: s.sourceText ?? '',
@@ -172,4 +173,9 @@ export function nextOccurrence(record: NativeSchedule, now: number): NativeSched
 }
 export function nextSchedule(records: NativeSchedule[], now: number): NativeSchedule | null {
     return records.map(record => nextOccurrence(record, now)).filter((record): record is NativeSchedule => record !== null).sort((a, b) => a.startAt - b.startAt)[0] ?? null;
+}
+
+/** Query refreshes replace object references even if the persisted row did not change. */
+export function refreshDraft(sameTarget: boolean, sameVersion: boolean, dirty: boolean) {
+    return !sameTarget || (!sameVersion && !dirty);
 }
