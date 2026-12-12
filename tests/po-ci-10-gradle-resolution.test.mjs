@@ -62,3 +62,10 @@ test('CI does not retry test failures, compiler errors, or untrusted URLs',{skip
     const result=run([{code:5,log}]);assert.equal(result.status,5);assert.equal(result.count,1);
   }
 });
+
+test('included React Native and Expo plugin classpaths consult the Google Central mirror before project evaluation',()=>{
+  const script=readFileSync(new URL('../.github/ci/kotlin-compiler-mirror.init.gradle',import.meta.url),'utf8');
+  assert.match(script,/gradle.beforeSettings[\s\S]*'gradle-plugin', 'expo-gradle-plugin'[\s\S]*addCentralMirror\(settings.pluginManagement.repositories\)/);
+  assert.match(script,/https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\//);
+  assert.doesNotMatch(script,/repositories\.clear\(|allowInsecureProtocol/);
+});

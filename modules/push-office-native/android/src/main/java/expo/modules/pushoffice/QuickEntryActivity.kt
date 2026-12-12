@@ -970,7 +970,11 @@ class QuickEntryActivity : Activity() {
               !result.second -> "일정은 저장했습니다. 일정 후보 삭제는 다시 확인해 주세요."
               else -> "일정을 저장했습니다."
             }
-            Toast.makeText(this,message,Toast.LENGTH_LONG).show(); finish()
+            // A permission UI failure must never send a committed draft through the save path twice.
+            runCatching { afterScheduleSave(draft,message) }.onFailure {
+              Toast.makeText(this,"$message 알림 설정을 확인해 주세요.",Toast.LENGTH_LONG).show()
+              finish()
+            }
           } catch (e: Exception) {
             saving=false
             error.text=e.message?.takeIf { it.contains("주세요") || it.contains("일정") }
@@ -1232,8 +1236,57 @@ class QuickEntryActivity : Activity() {
       try { transcript.setText(it) } finally { applyingSpeech=false }
     }
   }
+  private fun afterScheduleSave(draft: ScheduleRecord, message: String) {
+    val prefs = getSharedPreferences("push_office_ui", MODE_PRIVATE)
+    val missing = Build.VERSION.SDK_INT >= 33 &&
+      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    val mayRequest = missing && (!prefs.getBoolean("askedReminderPermission",false) ||
+      shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+    val action = NotificationReadiness.afterSave(ScheduleReminders.enabled(draft),
+      ReminderSettings.load(this).pushEnabled, ReminderNotifications.allowed(this), mayRequest)
+    if (action == NotificationReadiness.Action.NONE || action == NotificationReadiness.Action.APP_DISABLED) {
+      val suffix = if (action == NotificationReadiness.Action.APP_DISABLED) " 전체 일정 알림이 꺼져 있습니다." else ""
+      Toast.makeText(this,message + suffix,Toast.LENGTH_LONG).show()
+      finish()
+      return
+    }
+    val request = action == NotificationReadiness.Action.REQUEST
+    AlertDialog.Builder(this).setTitle("기기 알림이 꺼져 있어요")
+      .setMessage(message + "\n기기 알림을 허용해야 일정 알림을 받을 수 있어요. 다른 앱의 알림을 읽는 권한은 필요하지 않습니다.")
+      .setNegativeButton("나중에") { _, _ -> finish() }
+      .setOnCancelListener { finish() }
+      .setPositiveButton(if (request) "알림 권한 요청" else "알림 설정 열기") { _, _ ->
+        if (request && Build.VERSION.SDK_INT >= 33) {
+          prefs.edit().putBoolean("askedReminderPermission",true).apply()
+          runCatching { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REMINDER_PERMISSION) }
+            .onFailure { openReminderSettings() }
+        } else openReminderSettings()
+      }.show()
+  }
+
+  private fun openReminderSettings() {
+    val app = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+      .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+    runCatching {
+      if (getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
+        startActivity(Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+          .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+          .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, ReminderReceiver.CHANNEL))
+      } else startActivity(app)
+    }.recoverCatching { startActivity(app) }
+      .onFailure { Toast.makeText(this,"시스템 설정에서 일정 알림을 켜 주세요.",Toast.LENGTH_LONG).show() }
+    finish()
+  }
+
   override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
     super.onRequestPermissionsResult(code,permissions,results)
+    if (code == REMINDER_PERMISSION) {
+      if (!runCatching { ReminderNotifications.allowed(this) }.getOrDefault(false)) {
+        Toast.makeText(this, "일정은 저장했습니다. 기기 알림은 꺼져 있습니다.", Toast.LENGTH_LONG).show()
+      }
+      finish()
+      return
+    }
     if(code==80 && voiceRequested) {
       voiceRequested=false
       if(results.firstOrNull()==PackageManager.PERMISSION_GRANTED) beginSpeech() else status.text="마이크 권한 없이 텍스트로 입력할 수 있습니다."
@@ -1251,5 +1304,5 @@ class QuickEntryActivity : Activity() {
   override fun onPause() { session.pause(); stopSpeech(); cancelModel(); super.onPause() }
   override fun onDestroy() { exitEditor(); scope.cancel(); super.onDestroy() }
   private fun dp(value: Int)=(resources.displayMetrics.density*value).toInt()
-  companion object { private val FORMAT=DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm") }
+  companion object { private const val REMINDER_PERMISSION = 81; private val FORMAT=DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm") }
 }

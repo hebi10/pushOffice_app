@@ -3,7 +3,7 @@ import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firesto
 import { getFirebaseAuth, getFirebaseDb, isFirebaseConfigured } from '../../lib/firebase';
 import type { ScheduleDoc } from '../../types';
 import { importLegacyRecords, finishLegacyNotificationCleanup } from './nativeStore';
-import { recoverLegacySources, type LegacyCloudState } from './recoveryPolicy';
+import { retryPendingSource, recoverLegacySources, type LegacyCloudState } from './recoveryPolicy';
 import { commitRecoveredSettings, legacySettingsRecovered, syncNativeSettings } from './nativeSettings';
 import { recoverSchedulingSettings } from './settingsRecoveryPolicy';
 import { getLegacyCloudState, saveLegacyCloudState } from './storageMode';
@@ -37,6 +37,5 @@ export function recoverLegacyData(): Promise<LegacyCloudState | null> {
   return running;
 }
 export async function retryLegacyRecovery(): Promise<LegacyCloudState | null> {
-  if (!await getLegacyCloudState()) await saveLegacyCloudState({ pending: true, message: '이전에 사용하던 계정의 일정을 확인합니다. 새 계정을 생성하지 않습니다.' });
-  return recoverLegacyData();
+  return retryPendingSource(getLegacyCloudState, recoverLegacyData);
 }

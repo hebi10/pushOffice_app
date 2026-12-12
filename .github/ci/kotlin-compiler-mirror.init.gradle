@@ -1,33 +1,40 @@
-// CI-only fallback for Kotlin compiler artifacts when Maven Central redirects to unavailable GitHub Releases.
-// Regular sources remain configured. This mirror is restricted to the Kotlin compiler group.
-def kotlinMirror = 'https://maven.aliyun.com/repository/central'
-
-def addKotlinMirror = { handler ->
-    if (handler.findByName('PushOfficeKotlinMirror') == null) {
+// CI only. Consult Google's Maven Central mirror before rate-limited Central.
+// Keep the normal Android, plugin portal and Central repositories as fallbacks.
+def addCentralMirror = { handler ->
+    if (handler.findByName('PushOfficeCentralMirror') == null) {
         handler.maven {
-            name = 'PushOfficeKotlinMirror'
-            url = uri(kotlinMirror)
-            content { includeGroup('org.jetbrains.kotlin') }
+            name = 'PushOfficeCentralMirror'
+            url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            content {
+                // Only Central dependencies, not Android SDKs, local builds or Gradle marker plugins.
+                excludeGroupByRegex('com[.]android([.].*)?')
+                excludeGroupByRegex('androidx([.].*)?')
+                excludeGroupByRegex('com[.]google[.](android|firebase|mlkit)([.].*)?')
+                excludeGroupByRegex('com[.]facebook[.]react([.].*)?')
+                excludeGroupByRegex('expo([.].*)?')
+                excludeGroupByRegex('org[.]gradle([.].*)?')
+                excludeModuleByRegex('.*', '.*[.]gradle[.]plugin')
+            }
         }
     }
 }
 
-gradle.allprojects { project ->
-    addKotlinMirror(project.buildscript.repositories)
-    addKotlinMirror(project.repositories)
+// Both included builds configure the Kotlin plugin classpath before project hooks.
+// Gson 2.11.0 and kotlinx-coroutines-core-jvm 1.8.0 are transitive dependencies here.
+gradle.beforeSettings { settings ->
+    if (settings.settingsDir.name in ['gradle-plugin', 'expo-gradle-plugin']) {
+        addCentralMirror(settings.pluginManagement.repositories)
+    }
 }
 
-// React Native's included settings build resolves Foojay and its Gson dependency
-// before project repository hooks run. Add only Gson and its two POM parents.
-gradle.beforeSettings { settings ->
-    if (settings.settingsDir.toPath().endsWith('node_modules/@react-native/gradle-plugin')) {
-        settings.pluginManagement.repositories.maven {
-            name = 'PushOfficeGsonCentralMirror'
-            url = 'https://maven-central.storage-download.googleapis.com/maven2/'
-            content {
-                includeVersion('com.google.code.gson', 'gson', '2.9.1')
-                includeVersion('com.google.code.gson', 'gson-parent', '2.9.1')
-                includeVersion('org.sonatype.oss', 'oss-parent', '9')
+gradle.allprojects { project ->
+    [project.buildscript.repositories, project.repositories].each { handler ->
+        addCentralMirror(handler)
+        if (handler.findByName('PushOfficeKotlinMirror') == null) {
+            handler.maven {
+                name = 'PushOfficeKotlinMirror'
+                url = 'https://maven.aliyun.com/repository/central'
+                content { includeGroup('org.jetbrains.kotlin') }
             }
         }
     }

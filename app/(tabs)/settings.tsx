@@ -253,7 +253,14 @@ export default function SettingsScreen() {
         />
     );
     const permission = async () => {
-        try { await requestNotificationPermission(); refresh(); }
+        try {
+            const granted = await requestNotificationPermission();
+            const next = await reminderCapabilities();
+            setCap(next);
+            if (granted && next && !next.notificationsAllowed) {
+                setNotice({title:'기기 알림 차단', message:'시스템 앱 설정에서 알림과 일정 알림 카테고리를 모두 켜 주세요.'});
+            }
+        }
         catch { setNotice({ title: '알림 권한 확인', message: '권한 요청을 열지 못했습니다. 시스템 앱 설정에서 확인해 주세요.' }); }
     };
     const addTile = async () => { try {
@@ -364,7 +371,8 @@ export default function SettingsScreen() {
                 <SettingsToggleRow
                   icon="notifications-outline"
                   title="전체 일정 알림"
-                  description="일정 시작 알림"
+                  description={settings.pushEnabled && cap && !cap.notificationsAllowed
+                    ? '기기 알림이 차단됐습니다. 아래에서 알림 권한을 확인해 주세요.' : '일정 시작 알림'}
                   value={settings.pushEnabled}
                   onValueChange={v => { void save({ pushEnabled: v }); }}
                 />
@@ -693,8 +701,8 @@ export default function SettingsScreen() {
                   </View>
                 ) : null}
               </SettingsGroup>
-              <SettingsGroup title="이전 일정 가져오기" icon="cloud-download-outline">
-                <SettingsNote>{legacy?.message ?? '이전에 사용하던 Firebase 계정의 일정을 가져올 수 있습니다.'}</SettingsNote>
+              {legacy?.pending ? <SettingsGroup title="이전 일정 가져오기" icon="cloud-download-outline">
+                <SettingsNote>{legacy.message}</SettingsNote>
                 <SettingsActionRow
                   icon="refresh-outline"
                   title="Firebase 일정 가져오기 다시 시도"
@@ -702,7 +710,7 @@ export default function SettingsScreen() {
                   busy={recovering}
                   onPress={() => { void retryImport(); }}
                 />
-              </SettingsGroup>
+              </SettingsGroup> : null}
               <SettingsGroup title="화면과 보관" icon="color-palette-outline">
                 <SettingsChoiceRow icon="phone-portrait-outline" title="시스템 테마" selected={settings.themeMode === 'system'} onPress={() => { void save({ themeMode: 'system' }); }} />
                 <SettingsChoiceRow icon="sunny-outline" title="밝은 테마" selected={settings.themeMode === 'light'} onPress={() => { void save({ themeMode: 'light' }); }} />
