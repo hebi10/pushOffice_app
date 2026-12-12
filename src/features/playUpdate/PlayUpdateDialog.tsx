@@ -24,7 +24,7 @@ export const PlayUpdateHomeReady = createContext(false);
 const updateCopy = {
   available: {
     title: '업데이트가 있어요',
-    message: 'Google Play에서 새 버전을 받을 수 있어요.',
+    message: 'Google Play에서 새 버전을 받을 수\n있어요.',
     confirm: '업데이트',
   },
   store: {

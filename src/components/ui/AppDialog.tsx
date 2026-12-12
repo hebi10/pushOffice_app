@@ -65,12 +65,7 @@ export function AppDialog({
             <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{title}</Text>
           </View>
           <ScrollView style={styles.messageScroll} showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
-            <Text
-              textBreakStrategy={compact ? 'balanced' : undefined}
-              style={[styles.message, { color: colors.textSecondary }]}
-            >
-              {message}
-            </Text>
+            <Text style={[styles.message, { color: colors.textSecondary }]}>{message}</Text>
           </ScrollView>
           <View style={[styles.actions, layout.stackDialogActions && styles.stackedActions]}>
             {showCancel ? (
