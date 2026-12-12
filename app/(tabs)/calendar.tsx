@@ -9,6 +9,7 @@ import { ScreenIntro } from '@/src/components/ui/ScreenIntro';
 import { ScheduleItem } from '@/src/components/ScheduleItem';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { useAdaptiveLayout } from '@/src/lib/useAdaptiveLayout';
+import type { ScheduleDoc } from '@/src/types';
 import { useMonthSchedules, useWeekSchedules } from '@/src/features/schedules';
 import { shiftCivilDate, weekDateKeys, weekDayRows } from '@/src/features/schedules/calendarWeek';
 import { retainSelectedDayInMonth } from '@/src/features/schedules/calendarSelection';
@@ -89,13 +90,25 @@ export default function CalendarScreen() {
     },
   }), [colors]);
 
+  const dates = useMemo(() => {
+    const visible = mode === 'week' ? weekDays : Array.from({length: dayjs(monthStart).daysInMonth()},
+      (_,i) => shiftCivilDate(monthStart,i));
+    const result = new Map<string, ScheduleDoc[]>();
+    for (const date of visible) result.set(date,[]);
+    for (const item of schedules.data ?? []) {
+      const start = dayjs(item.startAt.toDate()).format('YYYY-MM-DD');
+      const last = item.endAt && item.endAt.toMillis() > item.startAt.toMillis()
+        ? dayjs(item.endAt.toMillis()-1).format('YYYY-MM-DD') : start;
+      if (last === start) result.get(start)?.push(item);
+      else for (const date of visible) if (date >= start && date <= last) result.get(date)?.push(item);
+    }
+    return result;
+  },[mode, weekDays, monthStart, schedules.data]);
+
   const marks = useMemo(() => {
     const counts = new Map<string, number>();
     const dotColors = [colors.primary, colors.success, isDark ? '#FBBF24' : '#D97706'];
-    for (const item of schedules.data ?? []) {
-      const date = dayjs(item.startAt.toDate()).format('YYYY-MM-DD');
-      counts.set(date, (counts.get(date) ?? 0) + 1);
-    }
+    for (const [date, rows] of dates) if (rows.length) counts.set(date, rows.length);
     const result: Record<string, DayMark> = {};
     for (const [date, count] of counts) {
       result[date] = {
@@ -113,13 +126,12 @@ export default function CalendarScreen() {
       selectedTextColor: colors.onPrimary,
     };
     return result;
-  }, [schedules.data, selected, colors.primary, colors.success, colors.onPrimary, isDark]);
+  }, [dates, selected, colors.primary, colors.success, colors.onPrimary, isDark]);
 
-  const items = useMemo(() => (
-    (schedules.data ?? [])
-      .filter(item => dayjs(item.startAt.toDate()).format('YYYY-MM-DD') === selected)
-      .sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis())
-  ), [schedules.data, selected]);
+  const items = (dates.get(selected) ?? []).slice().sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis());
+  const first = items[0];
+  const firstTime = first && (dayjs(first.startAt.toDate()).format('YYYY-MM-DD') === selected
+    ? first.isAllDay ? '종일' : dayjs(first.startAt.toDate()).format('HH:mm') : '진행 중');
   const selectedLabel = dayjs(selected).format('M월 D일 dddd');
   const summary = schedules.isError
     ? '조회 오류'
@@ -132,7 +144,7 @@ export default function CalendarScreen() {
       contentContainerStyle={[s.content,{maxWidth:layout.contentMaxWidth}]}
       refreshControl={<RefreshControl refreshing={schedules.isRefetching} onRefresh={() => { void schedules.refetch(); }} />}
     >
-      <ScreenIntro title="캘린더" compact />
+      {!layout.narrow ? <ScreenIntro title="캘린더" compact /> : null}
       <View style={styles.calendarActions}>
         <View style={styles.searchAction}><AssistantButton label="전체 일정 검색" icon="search-outline" secondary onPress={() => router.push('/schedule-search')} /></View>
         <AssistantButton label="오늘" icon="today-outline" secondary onPress={goToday} />
@@ -181,7 +193,7 @@ export default function CalendarScreen() {
               {weekRows.map(row => (
                 <View key={row[0]} style={styles.weekDayRow}>
                   {row.map(date => {
-                    const count = (schedules.data ?? []).filter(item => dayjs(item.startAt.toDate()).format('YYYY-MM-DD') === date).length;
+                    const count = dates.get(date)?.length ?? 0;
                     return <TouchableOpacity key={date} accessibilityRole="button" accessibilityState={{ selected: date===selected }}
                       accessibilityLabel={dayjs(date).format('M월 D일 dddd')+', 일정 '+count+'건'}
                       onPress={() => selectDay(date)}
@@ -203,6 +215,11 @@ export default function CalendarScreen() {
             style={[styles.markHint, { color: colors.textSecondary }]}
           >
             점은 일정 건수를 나타냅니다 (최대 3개)
+          </Text>
+        ) : null}
+        {layout.narrow && first && !schedules.isError && !schedules.isLoading ? (
+          <Text numberOfLines={1} style={[s.caption,{color:colors.text,paddingHorizontal:uiSpacing.sm,paddingVertical:uiSpacing.xxs}]}>
+            {firstTime + ' · ' + first.title}
           </Text>
         ) : null}
         <View style={[styles.selectionPanel, { backgroundColor: colors.inputBackground }, layout.narrow && styles.selectionStack]}>
@@ -252,6 +269,7 @@ export default function CalendarScreen() {
             <ScheduleItem
               key={item.id + '-' + item.startAt.toMillis()}
               schedule={item}
+              continuing={dayjs(item.startAt.toDate()).format('YYYY-MM-DD') < selected}
               variant="calendar"
             />
           ))

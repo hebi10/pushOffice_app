@@ -215,6 +215,13 @@ class PushOfficeNativeModule : Module() {
         } catch (error: Exception) { promise.reject("OPEN_SUGGESTION", error.message, error) }
       }
     }
+    AsyncFunction("getInstalledVersion") {
+      @Suppress("DEPRECATION")
+      val info = context.packageManager.getPackageInfo(context.packageName, 0)
+      @Suppress("DEPRECATION")
+      val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+      (info.versionName ?: "Push Office") + " (" + code + ")"
+    }
     AsyncFunction("getQuickTileEnabled") {
       context.packageManager.getComponentEnabledSetting(ComponentName(context, ScheduleTileService::class.java)) !=
         PackageManager.COMPONENT_ENABLED_STATE_DISABLED

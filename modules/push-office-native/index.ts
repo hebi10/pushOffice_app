@@ -143,6 +143,7 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   openVoiceQuickEntry(): Promise<void>;
   /** Actual system tile-add callback: added, already_added, not_added, error_<code>, unsupported_manual. */
   requestAddTile(): Promise<string>;
+  getInstalledVersion(): Promise<string>;
   getQuickTileEnabled(): Promise<boolean>;
   setQuickTileEnabled(enabled: boolean): Promise<boolean>;
   /** Request accepted by launcher; true does not mean the user placed the widget. */
@@ -199,6 +200,7 @@ export const PushOfficeNative: PushOfficeNativeModule = native ?? ({
   openNotificationSuggestion: unavailable,
   openVoiceQuickEntry: unavailable,
   requestAddTile: unavailable,
+  getInstalledVersion: async () => '',
   getQuickTileEnabled: async () => false,
   setQuickTileEnabled: unavailable,
   requestPinWidget: unavailable,

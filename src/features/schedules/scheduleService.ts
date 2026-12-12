@@ -50,8 +50,8 @@ export async function getSchedule(id: string): Promise<ScheduleDoc | null> {
 export async function getSchedulesByUser(_userId: string): Promise<ScheduleDoc[]> {
     return (await getDeviceSchedules()).sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis());
 }
-export async function getSchedulesByRange(userId: string, start: Date, end: Date): Promise<ScheduleDoc[]> {
-    return projectOccurrences((await getSchedulesByUser(userId)).map(toNativeSchedule), start, new Date(end.getTime() + 1)).map(hydrateSchedule);
+export async function getSchedulesByRange(userId: string, start: Date, end: Date, calendar = false): Promise<ScheduleDoc[]> {
+    return projectOccurrences((await getSchedulesByUser(userId)).map(toNativeSchedule), start, new Date(end.getTime() + 1), calendar).map(hydrateSchedule);
 }
 export async function updateSchedule(id: string, data: Partial<Omit<ScheduleDoc, 'id' | 'createdAt'>>): Promise<ScheduleSyncResult & { savedAt: number }> {
     const existing = await getSchedule(id);

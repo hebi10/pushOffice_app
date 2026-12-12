@@ -84,11 +84,27 @@ function zonedEpoch(wall: WallTime, zone: string): number {
     return shifted[0].candidate;
 }
 /** Projection changes only view copies. Native canonical anchor zones remain unchanged. End is exclusive. */
-export function projectOccurrences(records: NativeSchedule[], start: Date, end: Date): NativeSchedule[] {
+export function projectOccurrences(records: NativeSchedule[], start: Date, end: Date, calendar = false): NativeSchedule[] {
     const result: NativeSchedule[] = [];
-    const from = start.getTime();
+    const rangeStart = start.getTime();
     const rangeEnd = end.getTime();
+    if (rangeStart >= rangeEnd) return result;
+    const instants = new Map<string,number>();
+    function instant(wall: WallTime, zone: string) {
+        const key = zone + '/' + wallEpoch(wall);
+        const cached = instants.get(key);
+        if (cached !== undefined) return cached;
+        const value = zonedEpoch(wall, zone);
+        instants.set(key, value);
+        return value;
+    }
     for (const record of records) {
+        // Only calendars include ongoing events. A midnight end is exclusive.
+        const duration = calendar && record.endAt != null ? Math.max(0,record.endAt-record.startAt-1) : 0;
+        // A repeating span can outlast its cycle. Include the latest ongoing occurrence
+        // without expanding decades of overlaps from an imported long-running series.
+        const cycle = {none: Infinity, daily: 2, weekly: 8, monthly: 32, yearly: 367}[record.repeatType];
+        const from = Math.max(record.startAt, rangeStart-Math.min(duration, cycle*86400000));
         const excluded = new Set(record.excludedStarts ?? []);
         const until = record.repeatType !== 'none' && record.completedAt != null
             ? Math.min(rangeEnd, Math.max(record.startAt, record.completedAt) + 1) : rangeEnd;
@@ -109,7 +125,7 @@ export function projectOccurrences(records: NativeSchedule[], start: Date, end: 
             for (let day = firstDay; day <= lastDay; day++) {
                 if (record.repeatType === 'weekly' && (day - anchorDay) % 7 !== 0) continue;
                 const candidateDay = new Date(day * 86400000);
-                const occurrence = zonedEpoch({
+                const occurrence = instant({
                     ...anchor,
                     year: candidateDay.getUTCFullYear(),
                     month: candidateDay.getUTCMonth() + 1,
@@ -128,7 +144,7 @@ export function projectOccurrences(records: NativeSchedule[], start: Date, end: 
             const year = Math.floor(index / 12); const month = index % 12 + 1;
             if (record.repeatType === 'yearly' && month !== anchor.month) continue;
             const day = Math.min(anchor.day, new Date(Date.UTC(year, month, 0)).getUTCDate());
-            const occurrence = zonedEpoch({ ...anchor, year, month, day }, zone);
+            const occurrence = instant({ ...anchor, year, month, day }, zone);
             if (occurrence >= record.startAt && occurrence >= from && occurrence < until && !excluded.has(occurrence)) {
                 result.push({ ...record, startAt: occurrence, endAt: record.endAt == null ? null : occurrence + record.endAt - record.startAt });
             }

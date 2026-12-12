@@ -33,7 +33,13 @@ open class ScheduleWidgetProvider : AppWidgetProvider() {
         for(id in widgetIds.getValue(provider)) {
           val data=if(agenda) today else upcoming
           val events=data.map { event ->
-            WidgetEvent(event.first.id,event.third.format(DateTimeFormatter.ofPattern(if(agenda) "HH:mm" else "M/d HH:mm")),event.first.title,event.first.location)
+            val time = when {
+              !event.first.isAllDay -> event.third.format(DateTimeFormatter.ofPattern(if(agenda) "HH:mm" else "M/d HH:mm"))
+              agenda -> "종일"
+              else -> event.third.format(DateTimeFormatter.ofPattern("M/d")) + " 종일"
+            }
+            WidgetEvent(event.first.id, time, event.first.title, event.first.location,
+              event.second.takeIf { event.first.repeatType != "none" })
           }
           manager.updateAppWidget(id,ScheduleWidgetViews.create(context,agenda,events,manager.getAppWidgetOptions(id)))
         }

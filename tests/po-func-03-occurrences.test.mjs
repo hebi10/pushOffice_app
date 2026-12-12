@@ -47,3 +47,13 @@ test('refetch preserves a draft until the target changes or a pristine form rece
   assert.equal(refreshDraft(true,true,false),false);
   assert.equal(refreshDraft(false,true,true),true);
 });
+
+test('calendar includes overnight rows at month boundaries without adding another reminder',()=>{
+  const at=Date.parse('2027-01-01T00:00:00+09:00');
+  const event={...base,repeatType:'none',startAt:at-7200000,endAt:at+3600000};
+  const range=[new Date(at),new Date(at+86400000)];
+  assert.equal(projectOccurrences([event],...range).length,0);
+  assert.equal(projectOccurrences([event],...range,true)[0].startAt,event.startAt);
+  assert.equal(projectOccurrences([{...event,endAt:at}],...range,true).length,0);
+  assert.equal(projectOccurrences([{...event,repeatType:'weekly'}],...range,true)[0].startAt,event.startAt);
+});

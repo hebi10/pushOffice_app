@@ -28,6 +28,10 @@ export default function SettingsScreen() {
     const router = useRouter();
     const settings = useAppSelector(x => x.settings);
     const [cap, setCap] = useState<ReminderCapabilities | null>(null);
+    const [installedVersion, setInstalledVersion] = useState('');
+    useEffect(() => {
+      void PushOfficeNative.getInstalledVersion().then(setInstalledVersion).catch(() => setInstalledVersion(''));
+    }, []);
     const [legacy, setLegacy] = useState<LegacyCloudState | null>(null);
     const [recovering, setRecovering] = useState(false);
     const [backupBusy, setBackupBusy] = useState(false);
@@ -576,74 +580,6 @@ export default function SettingsScreen() {
             </>
           ) : (
             <>
-              <SettingsGroup
-                title="선택한 외부 정보"
-                icon="cloud-outline"
-                description={externalServiceConfigured
-                  ? `요청할 때만 조회 · 선택 ${externalTypesSelected}종 · 일정 내용 전송 없음`
-                  : `외부 서비스 미연결 · 선택 ${externalTypesSelected}종 · 설정값만 저장`}
-              >
-                <SettingsToggleRow
-                  icon="cloudy-outline"
-                  title="날씨"
-                  description="선택한 도시의 날씨를 조회합니다."
-                  value={settings.digestTypes.weather}
-                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, weather: v } }); }}
-                />
-                <SettingsToggleRow
-                  icon="newspaper-outline"
-                  title="뉴스"
-                  description="선택한 뉴스 지역의 주요 뉴스를 조회합니다. 키워드는 로컬에만 보관합니다."
-                  value={settings.digestTypes.news}
-                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, news: v } }); }}
-                />
-                <SettingsToggleRow
-                  icon="trending-up-outline"
-                  title="주식"
-                  description="관심 종목의 정보를 조회합니다."
-                  value={settings.digestTypes.stocks}
-                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, stocks: v } }); }}
-                />
-                <SettingsActionRow
-                  icon="options-outline"
-                  title="외부 정보 상세 설정"
-                  description="도시·뉴스 지역·종목"
-                  expanded={editingExternal}
-                  onPress={() => { setSaveFeedback(null); setEditingExternal(value => !value); }}
-                />
-                {editingExternal ? (
-                  <View style={{ paddingHorizontal: uiSpacing.xs, paddingVertical: uiSpacing.sm, gap: uiSpacing.sm }}>
-                    {input('날씨 도시', city, setCity)}
-                    <Text style={[s.caption, { color: colors.textSecondary }]}>지원 도시: {BRIEFING_CITIES.map(([ko]) => ko).join(', ')}</Text>
-                    {input('뉴스 키워드 (로컬 보관 · 서버 미전송)', keywords, setKeywords)}
-                    <SettingsNote>뉴스 지역</SettingsNote>
-                    <SettingsChoiceRow icon="globe-outline" title="한국" selected={language === 'ko'} onPress={() => setLanguage('ko')} />
-                    <SettingsChoiceRow icon="globe-outline" title="미국" selected={language === 'en'} onPress={() => setLanguage('en')} />
-                    {input('주식 종목 (쉼표 구분, 최대 5개)', tickers, setTickers)}
-                    <AssistantButton label="외부 정보 설정 저장" icon="checkmark-outline" onPress={() => {
-                      const news = keywords.split(',').map(x => x.trim()).filter(Boolean);
-                      const symbols = tickers.split(',').map(x => x.trim()).filter(Boolean);
-                      if (city.trim().length > 200 || news.length > 50 || news.some(x => x.length > 150) ||
-                          symbols.length > 5 || symbols.some(x => x.length > 80)) {
-                        setNotice({title:'외부 정보 설정 확인',message:'도시는 200자, 뉴스 키워드는 50개·각 150자, 종목은 5개·각 80자까지 입력해 주세요.'});
-                        return;
-                      }
-                      void save({
-                        digestCity: city.trim(),
-                        newsKeywords: keywords.split(',').map(x => x.trim()).filter(Boolean),
-                        newsLanguage: language.trim(),
-                        stockTickers: tickers.split(',').map(x => x.trim()).filter(Boolean).slice(0, 5),
-                      }, '외부 정보 설정을 저장했습니다.').then(ok => { if (ok) setEditingExternal(false); });
-                    }} />
-                  </View>
-                ) : null}
-                {saveFeedback && !editingExternal ? (
-                  <View accessibilityRole="alert" style={{ backgroundColor: colors.inputBackground, paddingHorizontal: uiSpacing.sm, paddingVertical: uiSpacing.xs, flexDirection: 'row', alignItems: 'center', gap: uiSpacing.xs }}>
-                    <Ionicons name="checkmark-circle-outline" size={18} color={colors.textSecondary} />
-                    <Text style={{ color: colors.text, flex: 1 }}>{saveFeedback}</Text>
-                  </View>
-                ) : null}
-              </SettingsGroup>
               <SettingsGroup title="로컬 백업과 복원" icon="save-outline" description="일정·설정 파일 직접 관리">
                 <SettingsNote>{lastBackup ? '최근 백업: ' + new Date(lastBackup.savedAt).toLocaleString('ko-KR') + (lastBackup.mode === 'encrypted' ? ' · 암호화' : ' · 일반 JSON') : '최근 백업 기록 없음'}</SettingsNote>
                 <SettingsToggleRow icon="calendar-outline" title="일정만 백업"
@@ -733,6 +669,76 @@ export default function SettingsScreen() {
                   </View>
                 ) : null}
               </SettingsGroup>
+              <SettingsGroup
+                title="선택한 외부 정보"
+                icon="cloud-outline"
+                description={externalServiceConfigured
+                  ? `요청할 때만 조회 · 선택 ${externalTypesSelected}종 · 일정 내용 전송 없음`
+                  : `외부 서비스 미연결 · 선택 ${externalTypesSelected}종 · 설정값만 저장`}
+              >
+                {externalServiceConfigured || editingExternal ? <>
+                <SettingsToggleRow
+                  icon="cloudy-outline"
+                  title="날씨"
+                  description="선택한 도시의 날씨를 조회합니다."
+                  value={settings.digestTypes.weather}
+                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, weather: v } }); }}
+                />
+                <SettingsToggleRow
+                  icon="newspaper-outline"
+                  title="뉴스"
+                  description="선택한 뉴스 지역의 주요 뉴스를 조회합니다. 키워드는 로컬에만 보관합니다."
+                  value={settings.digestTypes.news}
+                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, news: v } }); }}
+                />
+                <SettingsToggleRow
+                  icon="trending-up-outline"
+                  title="주식"
+                  description="관심 종목의 정보를 조회합니다."
+                  value={settings.digestTypes.stocks}
+                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, stocks: v } }); }}
+                />
+                </> : null}
+                <SettingsActionRow
+                  icon="options-outline"
+                  title="외부 정보 상세 설정"
+                  description="도시·뉴스 지역·종목"
+                  expanded={editingExternal}
+                  onPress={() => { setSaveFeedback(null); setEditingExternal(value => !value); }}
+                />
+                {editingExternal ? (
+                  <View style={{ paddingHorizontal: uiSpacing.xs, paddingVertical: uiSpacing.sm, gap: uiSpacing.sm }}>
+                    {input('날씨 도시', city, setCity)}
+                    <Text style={[s.caption, { color: colors.textSecondary }]}>지원 도시: {BRIEFING_CITIES.map(([ko]) => ko).join(', ')}</Text>
+                    {input('뉴스 키워드 (로컬 보관 · 서버 미전송)', keywords, setKeywords)}
+                    <SettingsNote>뉴스 지역</SettingsNote>
+                    <SettingsChoiceRow icon="globe-outline" title="한국" selected={language === 'ko'} onPress={() => setLanguage('ko')} />
+                    <SettingsChoiceRow icon="globe-outline" title="미국" selected={language === 'en'} onPress={() => setLanguage('en')} />
+                    {input('주식 종목 (쉼표 구분, 최대 5개)', tickers, setTickers)}
+                    <AssistantButton label="외부 정보 설정 저장" icon="checkmark-outline" onPress={() => {
+                      const news = keywords.split(',').map(x => x.trim()).filter(Boolean);
+                      const symbols = tickers.split(',').map(x => x.trim()).filter(Boolean);
+                      if (city.trim().length > 200 || news.length > 50 || news.some(x => x.length > 150) ||
+                          symbols.length > 5 || symbols.some(x => x.length > 80)) {
+                        setNotice({title:'외부 정보 설정 확인',message:'도시는 200자, 뉴스 키워드는 50개·각 150자, 종목은 5개·각 80자까지 입력해 주세요.'});
+                        return;
+                      }
+                      void save({
+                        digestCity: city.trim(),
+                        newsKeywords: keywords.split(',').map(x => x.trim()).filter(Boolean),
+                        newsLanguage: language.trim(),
+                        stockTickers: tickers.split(',').map(x => x.trim()).filter(Boolean).slice(0, 5),
+                      }, '외부 정보 설정을 저장했습니다.').then(ok => { if (ok) setEditingExternal(false); });
+                    }} />
+                  </View>
+                ) : null}
+                {saveFeedback && !editingExternal ? (
+                  <View accessibilityRole="alert" style={{ backgroundColor: colors.inputBackground, paddingHorizontal: uiSpacing.sm, paddingVertical: uiSpacing.xs, flexDirection: 'row', alignItems: 'center', gap: uiSpacing.xs }}>
+                    <Ionicons name="checkmark-circle-outline" size={18} color={colors.textSecondary} />
+                    <Text style={{ color: colors.text, flex: 1 }}>{saveFeedback}</Text>
+                  </View>
+                ) : null}
+              </SettingsGroup>
               {legacy?.pending ? <SettingsGroup title="이전 일정 가져오기" icon="cloud-download-outline">
                 <SettingsNote>{legacy.message}</SettingsNote>
                 <SettingsActionRow
@@ -751,6 +757,7 @@ export default function SettingsScreen() {
                 <SettingsNote>앱 삭제 전 고급 설정에서 일정·설정을 파일로 백업해 주세요.</SettingsNote>
               </SettingsGroup>
               <SettingsGroup title="개인정보와 지원" icon="shield-checkmark-outline">
+                {installedVersion ? <SettingsNote>설치 버전 {installedVersion}</SettingsNote> : null}
                 <SettingsNote>기기 AI 상태 확인 시 ML Kit가 식별자와 진단 정보를 처리할 수 있습니다.</SettingsNote>
                 <SettingsActionRow
                   icon="document-text-outline"
