@@ -9,8 +9,10 @@ def addCentralMirror = { handler ->
                 // Only Central dependencies, not Android SDKs, local builds or Gradle marker plugins.
                 excludeGroupByRegex('com[.]android([.].*)?')
                 excludeGroupByRegex('androidx([.].*)?')
-                excludeGroupByRegex('com[.]google[.](android|firebase|mlkit)([.].*)?')
-                excludeGroupByRegex('com[.]facebook[.]react([.].*)?')
+                // com.google.android:annotations (gRPC) and React/Hermes AARs are on Central.
+                excludeGroupByRegex('com[.]google[.]android[.].+')
+                excludeGroupByRegex('com[.]google[.](firebase|mlkit)([.].*)?')
+                excludeModule('com.facebook.react', 'react-native-gradle-plugin')
                 excludeGroupByRegex('expo([.].*)?')
                 excludeGroupByRegex('org[.]gradle([.].*)?')
                 excludeModuleByRegex('.*', '.*[.]gradle[.]plugin')
