@@ -70,5 +70,12 @@ test('included React Native and Expo plugin classpaths consult the Google Centra
   assert.match(script,/gradle.beforeSettings[\s\S]*'gradle-plugin', 'expo-gradle-plugin'[\s\S]*addCentralMirror\(settings.pluginManagement.repositories\)/);
   assert.match(script,/https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\//);
   assert.match(script,/settings.settingsDir.name == 'android'[\s\S]*repositories.gradlePluginPortal\(\)/);
+  const excluded=[...script.matchAll(/excludeGroupByRegex\('([^']+)'\)/g)].map(m=>new RegExp('^'+m[1]+'$'));
+  for(const group of ['com.google.android','com.facebook.react','org.jetbrains.kotlin']) {
+    assert.ok(!excluded.some(rx=>rx.test(group)),group);
+  }
+  for(const group of ['com.google.android.gms','com.google.android.material','androidx.core']) {
+    assert.ok(excluded.some(rx=>rx.test(group)),group);
+  }
   assert.doesNotMatch(script,/repositories\.clear\(|allowInsecureProtocol/);
 });
