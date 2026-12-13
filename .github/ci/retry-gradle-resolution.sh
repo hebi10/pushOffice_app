@@ -25,7 +25,7 @@ for attempt in 1 2 3; do
   if [[ "${result[0]}" -eq 0 ]]; then exit 0; fi
   if [[ "$attempt" -eq 3 ]] ||
      ! grep -Eq 'Could not (resolve|GET|get resource)|Error resolving plugin' "$log" ||
-     ! grep -Eq "Could not GET 'https://(repo\.maven\.apache\.org/maven2|plugins\.gradle\.org/m2|repo1\.maven\.org/maven2)/[^']+'\. Received status code 429 from server" "$log" ||
+     ! grep -Eq "Could not (GET|HEAD) 'https://(repo\.maven\.apache\.org/maven2|plugins\.gradle\.org/m2|repo1\.maven\.org/maven2)/[^']+'\. Received status code 429 from server" "$log" ||
      grep -Eq '^> Task .*(:test[^ ]*UnitTest|:connected[^ ]*AndroidTest|:test)([[:space:]]|$)|^e: |^.*[Tt]ests? (completed.*failed|failed|FAILED)|^.*java\.lang\.AssertionError|^.*There were failing tests' "$log"; then
     exit "${result[0]}"
   fi

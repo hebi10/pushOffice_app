@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { createLocalBackup, parseLocalBackup, MAX_LOCAL_BACKUP_LENGTH } from '../src/features/storage/localBackupCodec.mjs';
+import { planBackupMerge, createLocalBackup, parseLocalBackup, MAX_LOCAL_BACKUP_LENGTH } from '../src/features/storage/localBackupCodec.mjs';
 import { readFileSync } from 'node:fs';
 
 const sha256 = async value => createHash('sha256').update(value, 'utf8').digest('hex');
@@ -142,4 +142,30 @@ test('native restore uses SQLite transaction, preserves existing IDs and avoids 
   assert.match(ui, /title="로컬 백업과 복원"/);
   assert.match(ui, /title="설정 적용"/);
   assert.doesNotMatch(module, /READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE/);
+});
+
+test('backup protects changed repeat slots and rejects ambiguous source links', async () => {
+  const before = {...appointment,repeatType:'weekly',excludedStarts:[]};
+  const at = before.startAt + 7*86400000;
+  const updated = {...before,excludedStarts:[at]};
+  const moved = {...before,id:'separate',repeatType:'none',startAt:at+7200000,endAt:null,originId:before.id,originAt:at};
+  const backup = await parseLocalBackup(await createLocalBackup([updated,moved],settings,sha256),sha256);
+  assert.equal(backup.schedules[1].originAt,at);
+  const plan = planBackupMerge([before],backup.schedules);
+  assert.equal(plan.changes.length,1);
+  assert.deepEqual(plan.changes[0].added,[at]);
+  assert.equal(planBackupMerge([updated,moved],backup.schedules).changes.length,0);
+  assert.equal(planBackupMerge([updated,moved],backup.schedules).newCount,0);
+  assert.equal(planBackupMerge([],backup.schedules).newCount,2);
+  assert.throws(()=>planBackupMerge([{...before,repeatType:'monthly'}],backup.schedules),/반복 기준/);
+  assert.throws(()=>planBackupMerge([updated,{...moved,id:'different'}],backup.schedules),/같은 회차/);
+  await assert.rejects(createLocalBackup([{...moved,originAt:null}],settings,sha256),/원본 회차/);
+  assert.equal(planBackupMerge([before],[updated,{...moved,originId:undefined,originAt:undefined}]).changes.length,1);
+});
+test('blank legacy region does not block export, settings can be excluded explicitly', async () => {
+  const restored = await parseLocalBackup(await createLocalBackup([appointment],{...settings,newsLanguage:''},sha256),sha256);
+  assert.equal(restored.settings.newsLanguage,'ko');
+  const file = await createLocalBackup([appointment],null,sha256);
+  assert.equal((await parseLocalBackup(file,sha256)).settings,null);
+  assert.ok(!file.includes('005930'));
 });

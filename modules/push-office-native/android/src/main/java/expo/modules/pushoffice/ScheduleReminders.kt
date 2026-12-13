@@ -36,12 +36,15 @@ internal object ScheduleReminders {
 
   fun compatibleVersionInputs(record: ScheduleRecord): Set<String> {
     val current = record.toString()
-    if (record.excludedStarts.isNotEmpty()) return setOf(current)
-    val v4 = current.removeSuffix(", excludedStarts=[])") + ")"
-    if (record.completedAt != null || record.reminderOffsets != defaults) return setOf(current, v4)
+    // v6 appends provenance only to newly detached instances. Keep pending v5 alarms on upgrade.
+    if (record.originId != null || record.originAt != null) return setOf(current)
+    val v5 = current.removeSuffix(", originId=null, originAt=null)") + ")"
+    if (record.excludedStarts.isNotEmpty()) return setOf(current, v5)
+    val v4 = v5.removeSuffix(", excludedStarts=[])") + ")"
+    if (record.completedAt != null || record.reminderOffsets != defaults) return setOf(current, v5, v4)
     val v3 = v4.removeSuffix(", reminderOffsets=[0], completedAt=null)") + ")"
-    return if (record.category == null) setOf(current, v4, v3, v3.removeSuffix(", category=null)") + ")")
-      else setOf(current, v4, v3)
+    return if (record.category == null) setOf(current, v5, v4, v3, v3.removeSuffix(", category=null)") + ")")
+      else setOf(current, v5, v4, v3)
   }
 
   fun label(offset: Int): String = when (offset) {

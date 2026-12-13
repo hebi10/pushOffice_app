@@ -19,6 +19,8 @@ export interface NativeSchedule {
   reminderOffsets?: number[];
   completedAt?: number | null;
   excludedStarts?: number[];
+  originId?: string | null;
+  originAt?: number | null;
   isAllDay: boolean;
   repeatType: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
   notificationEnabled: boolean;
@@ -128,7 +130,7 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   /** Android SAF: user chooses the file. A cancelled picker returns null. */
   pickLocalBackupDocument(): Promise<string | null>;
   /** Atomic, existing IDs are never overwritten; alarm refresh failure is reported separately. */
-  importBackupSchedules(records: NativeSchedule[]): Promise<{ imported: number; alarmsReady: boolean }>;
+  importBackupSchedules(records: NativeSchedule[], approved: {id:string; version:number}[]): Promise<ScheduleSyncResult & { imported: number }>;
   getNotificationSuggestionStatus(): Promise<NotificationSuggestionStatus>;
   getNotificationSuggestionSnapshot(): Promise<{status: NotificationSuggestionStatus; items: NotificationSuggestion[]}>;
   setNotificationCaptureEnabled(enabled: boolean): Promise<boolean>;
@@ -158,7 +160,8 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   setUiTheme(mode: 'system' | 'light' | 'dark'): Promise<void>;
   getSchedules(): Promise<NativeSchedule[]>;
   checkScheduleConflicts(record: NativeSchedule, ignoreOccurrenceAt: number | null): Promise<ScheduleConflict[]>;
-  saveSchedule(record: NativeSchedule): Promise<NativeSchedule & ScheduleSyncResult>;
+  getScheduleById(id: string): Promise<NativeSchedule | null>;
+  saveSchedule(record: NativeSchedule & { expectedUpdatedAt?: number }): Promise<NativeSchedule & ScheduleSyncResult>;
   /** Import without overwriting existing ids, retaining history without reserving past alarms. */
   importSchedules(records: NativeSchedule[]): Promise<number>;
   deleteSchedule(id: string): Promise<ScheduleSyncResult>;
@@ -211,6 +214,7 @@ export const PushOfficeNative: PushOfficeNativeModule = native ?? ({
   refreshWidgets: unavailable,
   setUiTheme: unavailable,
   getSchedules: async () => [],
+  getScheduleById: unavailable,
   saveSchedule: unavailable,
   checkScheduleConflicts: unavailable,
   importSchedules: unavailable,

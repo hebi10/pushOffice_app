@@ -123,7 +123,11 @@ function normalizeSchedule(value) {
   if (value.anchorZone !== undefined && value.anchorZone !== null) timezone(value.anchorZone);
   const excludedStarts = normalizeExcludedStarts(value.excludedStarts);
   valid(!excludedStarts.length || value.repeatType !== 'none' && excludedStarts.every(at => at >= value.startAt), '제외 회차 정보가 올바르지 않습니다.');
+  const linked = value.originId != null || value.originAt != null;
+  valid(!linked || (limitedText(value.originId,256,false) && value.originId !== value.id && integerTime(value.originAt)),
+    '백업의 원본 회차 정보가 올바르지 않습니다.');
   const extras = {
+    ...(linked ? {originId:value.originId, originAt:value.originAt} : {}),
     ...(value.location === undefined ? {} : { location: optionalScheduleExtra(value.location, 'location', 160) }),
     ...(value.meetingUrl === undefined ? {} : { meetingUrl: optionalScheduleExtra(value.meetingUrl, 'meetingUrl', 2048) }),
     ...(value.notes === undefined ? {} : { notes: optionalScheduleExtra(value.notes, 'notes', 2000) }),
@@ -154,7 +158,7 @@ function normalizePayload(payload) {
   valid(ids.size === schedules.length, '백업에 중복된 일정 ID가 있습니다.');
   return {
     packageName: PACKAGE, version: VERSION, exportedAt: payload.exportedAt,
-    schedules, settings: normalizeSettings(payload.settings),
+    schedules, settings: payload.schedulesOnly === true && payload.settings === null ? null : normalizeSettings(payload.settings),
   };
 }
 
@@ -163,8 +167,10 @@ export async function createLocalBackup(schedules, settings, hash, now = new Dat
   valid(typeof hash === 'function', '백업 무결성 기능을 사용할 수 없습니다.');
   const payload = normalizePayload({
     packageName: PACKAGE, version: VERSION, exportedAt: now.toISOString(),
-    schedules, settings,
+    schedules, settings: settings === null ? null : {...settings, newsLanguage: settings.newsLanguage === 'en' ? 'en' : 'ko'},
+    schedulesOnly: settings === null,
   });
+  if (settings === null) payload.schedulesOnly = true;
   const sha256 = await hash(JSON.stringify(payload));
   valid(/^[0-9a-f]{64}$/.test(sha256), '백업 무결성 정보를 생성하지 못했습니다.');
   const result = JSON.stringify({ format: FORMAT, sha256, payload }, null, 2);
@@ -187,4 +193,36 @@ export async function parseLocalBackup(text, hash) {
   const expected = await hash(JSON.stringify(document.payload));
   valid(expected === document.sha256, '백업 파일이 손상되었거나 내용이 변경되었습니다.');
   return normalizePayload(document.payload);
+}
+
+
+/** Preview is repeated at commit. Preserve local fields and only allow explicit additive exclusions. */
+export function planBackupMerge(current, incoming) {
+  const local = new Map(current.map(row => [row.id, row]));
+  const byId = new Map(incoming.map(row => [row.id, row]));
+  const slots = new Map();
+  const key = row => JSON.stringify([row.originId,row.originAt]);
+  for (const row of current) if (row.originId != null) slots.set(key(row),row.id);
+  const changes = [];
+  let newCount = 0;
+  for (const row of incoming) {
+    const old = local.get(row.id);
+    if (!old) newCount++;
+    if (row.originId != null) {
+      const other = slots.get(key(row));
+      valid(!other || other === row.id, '같은 회차가 다른 일정으로 이미 변경되었습니다. 원본을 확인해 주세요.');
+      slots.set(key(row),row.id);
+      const parent = byId.get(row.originId) ?? local.get(row.originId);
+      valid(!parent || parent.excludedStarts?.includes(row.originAt), '원본 회차의 변경 기록을 확인해 주세요.');
+    }
+    if (!old || !row.excludedStarts?.length) continue;
+    const previous = new Set(old.excludedStarts ?? []);
+    const added = row.excludedStarts.filter(at => !previous.has(at));
+    if (!added.length) continue;
+    valid(old.repeatType === row.repeatType && old.startAt === row.startAt &&
+      (!row.anchorZone || row.anchorZone === old.anchorZone), '반복 기준이 달라 복원할 수 없습니다. 원본을 확인해 주세요.');
+    normalizeExcludedStarts([...previous,...added]);
+    changes.push({id:old.id, title:old.title, version:old.updatedAt, added});
+  }
+  return {newCount,existingCount:incoming.length-newCount,changes};
 }

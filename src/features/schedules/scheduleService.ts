@@ -41,6 +41,10 @@ export async function createSchedule(input: CreateScheduleInput): Promise<string
     return id;
 }
 export async function getSchedule(id: string): Promise<ScheduleDoc | null> {
+    if (isPushOfficeNativeAvailable) {
+        const record = await PushOfficeNative.getScheduleById(id);
+        return record ? hydrateSchedule(record) : null;
+    }
     return (await getDeviceSchedules()).find(s => s.id === id) ?? null;
 }
 export async function getSchedulesByUser(_userId: string): Promise<ScheduleDoc[]> {
@@ -49,19 +53,21 @@ export async function getSchedulesByUser(_userId: string): Promise<ScheduleDoc[]
 export async function getSchedulesByRange(userId: string, start: Date, end: Date): Promise<ScheduleDoc[]> {
     return projectOccurrences((await getSchedulesByUser(userId)).map(toNativeSchedule), start, new Date(end.getTime() + 1)).map(hydrateSchedule);
 }
-export async function updateSchedule(id: string, data: Partial<Omit<ScheduleDoc, 'id' | 'createdAt'>>): Promise<ScheduleSyncResult> {
+export async function updateSchedule(id: string, data: Partial<Omit<ScheduleDoc, 'id' | 'createdAt'>>): Promise<ScheduleSyncResult & { savedAt: number }> {
     const existing = await getSchedule(id);
     if (!existing)
         throw new Error('일정을 찾을 수 없습니다.');
-    const record = toNativeSchedule({ ...existing, ...data, ...normalizeScheduleExtras({ ...existing, ...data }), id, updatedAt: Timestamp.now() });
+    const expectedUpdatedAt = data.updatedAt?.toMillis() ?? existing.updatedAt.toMillis();
+    if (expectedUpdatedAt !== existing.updatedAt.toMillis()) throw new Error('일정이 변경되었습니다. 최신 일정을 확인해 주세요.');
+    const record = toNativeSchedule({ ...existing, ...data, ...normalizeScheduleExtras({ ...existing, ...data }), id, updatedAt: Timestamp.fromMillis(Math.max(Date.now(), expectedUpdatedAt + 1)) });
     if (!record.title.trim() || record.endAt != null && record.endAt <= record.startAt)
         throw new Error('제목과 시작·종료 시간을 확인해 주세요.');
     if (isPushOfficeNativeAvailable) {
-        const { alarmsReady, widgetsReady } = await PushOfficeNative.saveSchedule(record);
-        return { alarmsReady, widgetsReady };
+        const { alarmsReady, widgetsReady, updatedAt } = await PushOfficeNative.saveSchedule({ ...record, expectedUpdatedAt });
+        return { alarmsReady, widgetsReady, savedAt: updatedAt };
     }
     await localUpdateSchedule(id, hydrateSchedule(record));
-    return { alarmsReady: true, widgetsReady: true };
+    return { alarmsReady: true, widgetsReady: true, savedAt: record.updatedAt };
 }
 export async function setScheduleCompleted(id: string, completed: boolean): Promise<ScheduleSyncResult> {
     if (isPushOfficeNativeAvailable) return PushOfficeNative.setScheduleCompleted(id, completed);

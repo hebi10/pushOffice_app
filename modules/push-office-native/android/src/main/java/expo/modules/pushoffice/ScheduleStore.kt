@@ -9,7 +9,7 @@ import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArraySet
 
 /** One SQLite database shared by JS, native entry, widgets, and receivers. */
-class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "push_office_local.db", null, 5) {
+class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "push_office_local.db", null, 6) {
   private val storageContext=context.applicationContext
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL("""CREATE TABLE schedules (
@@ -19,7 +19,8 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
       notificationEnabled INTEGER NOT NULL, notificationId TEXT, sourceText TEXT NOT NULL,
       createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, anchorZone TEXT NOT NULL,
       location TEXT, meetingUrl TEXT, notes TEXT, category TEXT,
-      reminderOffsets TEXT NOT NULL DEFAULT '0', completedAt INTEGER, excludedStarts TEXT NOT NULL DEFAULT '')""")
+      reminderOffsets TEXT NOT NULL DEFAULT '0', completedAt INTEGER, excludedStarts TEXT NOT NULL DEFAULT '',
+      originId TEXT, originAt INTEGER)""")
     db.execSQL("CREATE INDEX schedules_start ON schedules(startAt)")
   }
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -37,6 +38,10 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
     }
     if (oldVersion < 5 && newVersion >= 5) {
       db.execSQL("ALTER TABLE schedules ADD COLUMN excludedStarts TEXT NOT NULL DEFAULT ''")
+    }
+    if (oldVersion < 6 && newVersion >= 6) {
+      db.execSQL("ALTER TABLE schedules ADD COLUMN originId TEXT")
+      db.execSQL("ALTER TABLE schedules ADD COLUMN originAt INTEGER")
     }
   }
   fun all(): List<ScheduleRecord> = readableDatabase.query("schedules", null, null, null, null, null, "startAt ASC").use { cursor ->
@@ -66,8 +71,8 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
     notifyChanged()
     records.size
   }
-  /** Backup-only restore: strict validation, no overwrite, and all inserts in one SQLite transaction. */
-  fun importBackupRecords(records: List<ScheduleRecord>): Int = ScheduleSerial.withLock {
+  /** No replacement of local schedules. Only explicitly approved new exclusions can be added. */
+  fun importBackupRecords(records: List<ScheduleRecord>, approved: Map<String, Long> = emptyMap()): Int = ScheduleSerial.withLock {
     require(records.size <= 10000 && records.map { it.id }.toSet().size == records.size) {
       "백업의 일정 수 또는 ID가 올바르지 않습니다."
     }
@@ -77,15 +82,48 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
     var imported = 0
     db.beginTransaction()
     try {
+      val merged = mutableSetOf<String>()
+      val incoming = records.associateBy { it.id }
+      val origins = mutableMapOf<Pair<String, Long>, String>()
+      if (records.any { it.originId != null }) {
+        all().forEach { row ->
+          if (row.originId != null && row.originAt != null) origins[row.originId to row.originAt] = row.id
+        }
+      }
       records.forEach { record ->
+        if (record.originId != null && record.originAt != null) {
+          val slot = record.originId to record.originAt
+          val other = origins.put(slot, record.id)
+          require(other == null || other == record.id) { "같은 회차의 다른 변경 사항이 있습니다." }
+          val series = incoming[record.originId] ?: get(record.originId)
+          require(series == null || record.originAt in series.excludedStarts) { "원본 회차의 변경 기록을 확인해 주세요." }
+        }
         if (get(record.id) == null) {
           write(record, true, null)
           imported++
+        } else if (record.excludedStarts.isNotEmpty()) {
+          val current = checkNotNull(get(record.id))
+          val additions = record.excludedStarts - current.excludedStarts.toSet()
+          if (additions.isNotEmpty()) {
+            require(approved[current.id] == current.updatedAt && current.startAt == record.startAt &&
+              current.repeatType == record.repeatType && (record.anchorZone == null || current.anchorZone == record.anchorZone)) {
+              "반복 일정이 변경되었습니다. 복원할 회차를 다시 확인해 주세요."
+            }
+            val original = current.copy(completedAt = null, excludedStarts = emptyList())
+            val zone = anchorZone(current.id)
+            require(additions.all { ScheduleTime.nextOccurrence(original, it - 1L, zone) == it }) {
+              "존재하지 않는 회차는 제외할 수 없습니다."
+            }
+            write(current.copy(excludedStarts = (current.excludedStarts + additions).sorted(),
+              updatedAt = maxOf(now, current.updatedAt + 1)), true, zone)
+            merged.add(current.id)
+          }
         }
       }
+      require(merged == approved.keys) { "복원 전 일정이 변경되었습니다. 다시 확인해 주세요." }
       db.setTransactionSuccessful()
     } finally { db.endTransaction() }
-    if (imported > 0) notifyChanged()
+    if (imported > 0 || approved.isNotEmpty()) notifyChanged()
     imported
   }
   /** Caller holds ScheduleSerial; notifications belong after an entire mutation commits. */
@@ -113,6 +151,8 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
       put("category", ScheduleCategory.validate(record.category))
       put("reminderOffsets", ScheduleReminders.validate(record.reminderOffsets).joinToString(","))
       if (record.completedAt == null) putNull("completedAt") else put("completedAt", record.completedAt)
+      put("originId", record.originId)
+      if (record.originAt == null) putNull("originAt") else put("originAt", record.originAt)
       put("excludedStarts", ScheduleOccurrences.validate(record.excludedStarts).joinToString(","))
     }
     writableDatabase.insertWithOnConflict("schedules", null, values, SQLiteDatabase.CONFLICT_REPLACE).also {
@@ -138,7 +178,8 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
       require(end == null || end > start) { "종료 시간은 시작 시간 이후여야 합니다." }
       original.copy(id = java.util.UUID.randomUUID().toString(), title = title, startAt = start, endAt = end,
         repeatType = "none", notificationId = null, createdAt = now, updatedAt = now,
-        completedAt = if (action == "complete") now else null, excludedStarts = emptyList())
+        completedAt = if (action == "complete") now else null, excludedStarts = emptyList(),
+        originId = original.id, originAt = at)
     }
     val db = writableDatabase
     var result: ScheduleRecord? = null
@@ -172,6 +213,8 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
     category = c.getColumnIndexOrThrow("category").let { if (c.isNull(it)) null else c.getString(it) },
     reminderOffsets = ScheduleReminders.validate(c.string("reminderOffsets").split(",").map { it.toInt() }),
     completedAt = c.getColumnIndexOrThrow("completedAt").let { if (c.isNull(it)) null else c.getLong(it) },
+    originId = c.getColumnIndexOrThrow("originId").let { if (c.isNull(it)) null else c.getString(it) },
+    originAt = c.getColumnIndexOrThrow("originAt").let { if (c.isNull(it)) null else c.getLong(it) },
     excludedStarts = c.string("excludedStarts").let { raw ->
       if (raw.isEmpty()) emptyList() else ScheduleOccurrences.validate(raw.split(",").map { it.toLong() })
     }
