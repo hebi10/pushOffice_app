@@ -82,3 +82,15 @@ test('external or malformed events do not cancel a valid pending initial detail'
   native.resolve(uri);await initial;assert.deepEqual(n.routes,[route]);
  }
 });
+
+test('recurring widget and reminder links preserve the occurrence and reject ambiguous or invalid times',async()=>{
+  const n=navigation(); const encoded=encodeURIComponent('회의/with space?#');
+  const prefix='pushofficeapp://schedule-occurrence?id='+encoded+'&at=';
+  const target='/schedule-occurrence?id='+encoded+'&at=';
+  await n.controller.initialize(async()=>prefix+'1797206400000');
+  n.controller.setReadiness({localReady:true,navigationReady:true});
+  n.controller.receive(prefix+'1797206400000');
+  n.controller.receive(prefix+'1797811200000');
+  for(const bad of ['','-1','1234&at=5','1234&id=other','abc','253402300800000'])n.controller.receive(prefix+bad);
+  assert.deepEqual(n.routes,[target+'1797206400000',target+'1797811200000']);
+});

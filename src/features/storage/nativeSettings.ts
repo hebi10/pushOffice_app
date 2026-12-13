@@ -25,6 +25,9 @@ async function settingsUnresolved() {
 /** A completed user save includes native scheduling; remote recovery shares this same queue. */
 export function saveAssistantSettings(patch: Partial<UserSettings>) {
     return withSettingsLock(async () => {
+        if (patch.newsLanguage !== undefined && !['ko','en'].includes(patch.newsLanguage)) {
+            throw new Error('뉴스 지역을 선택해 주세요.');
+        }
         const merged = { ...await localGetSettings(), ...patch };
         await writeLocalSettings(merged);
         await configure(merged, await settingsUnresolved());

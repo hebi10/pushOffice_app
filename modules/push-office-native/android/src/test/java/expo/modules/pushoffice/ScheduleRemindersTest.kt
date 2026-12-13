@@ -51,13 +51,18 @@ class ScheduleRemindersTest {
   @Test fun onlyDefaultUnchangedRecordsRecognizeLegacyVersionInputs() {
     val default = base.copy(reminderOffsets = listOf(0))
     val inputs = ScheduleReminders.compatibleVersionInputs(default)
-    assertEquals(4, inputs.size)
+    assertEquals(5, inputs.size)
+    assertTrue(inputs.any { it.endsWith(", excludedStarts=[])") })
     assertTrue(inputs.any { it.endsWith(", category=null)") })
     assertTrue(inputs.any { it.endsWith(", notes=null)") })
-    assertEquals(2, ScheduleReminders.compatibleVersionInputs(base).size)
+    assertEquals(3, ScheduleReminders.compatibleVersionInputs(base).size)
     assertTrue(base.toString() in ScheduleReminders.compatibleVersionInputs(base))
     val completed = default.copy(completedAt = start)
-    assertEquals(2, ScheduleReminders.compatibleVersionInputs(completed).size)
-    assertEquals(setOf(base.copy(excludedStarts=listOf(start)).toString()), ScheduleReminders.compatibleVersionInputs(base.copy(excludedStarts=listOf(start))))
+    assertEquals(3, ScheduleReminders.compatibleVersionInputs(completed).size)
+    val changed = base.copy(excludedStarts=listOf(start))
+    val old = changed.toString().substringBeforeLast(", originId=") + ")"
+    assertEquals(setOf(changed.toString(), old), ScheduleReminders.compatibleVersionInputs(changed))
+    val detached = base.copy(originId="parent", originAt=start)
+    assertEquals(setOf(detached.toString()), ScheduleReminders.compatibleVersionInputs(detached))
   }
 }

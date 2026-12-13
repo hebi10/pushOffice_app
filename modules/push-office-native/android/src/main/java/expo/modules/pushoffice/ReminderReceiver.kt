@@ -61,7 +61,8 @@ class ReminderReceiver : BroadcastReceiver() {
               val remaining = ((fired.at + offset * 60_000L - System.currentTimeMillis()) + 59_999L) / 60_000L
               if (remaining > 0) "일정 시작까지 약 ${remaining}분 남았습니다." else "곧 시작할 일정입니다."
             } else "예정된 일정입니다."
-            post(context, id, event.title, body, true, kind)
+            val occurrence = if (event.repeatType != "none" && offset != null) fired.at + offset * 60_000L else null
+            post(context, id, event.title, body, true, kind, occurrence)
           }
         }
       }
@@ -73,7 +74,7 @@ class ReminderReceiver : BroadcastReceiver() {
       if (!sync.ready) Log.w("PushOfficeReminder", "Reminder recovery needs retry")
     }
   }
-  private fun post(context: Context, id: String, title: String, body: String, canSnooze: Boolean, kind: String = "briefing") {
+  private fun post(context: Context, id: String, title: String, body: String, canSnooze: Boolean, kind: String = "briefing", occurrence: Long? = null) {
     if (!ReminderNotifications.allowed(context)) return
     val manager = context.getSystemService(NotificationManager::class.java)
     val builder = Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -82,7 +83,7 @@ class ReminderReceiver : BroadcastReceiver() {
     builder.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(
       Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
         .setContentTitle("Push Office").setContentText("일정 알림이 있습니다.").build())
-    val launch = ReminderNotifications.openIntent(context, if (canSnooze) id else null)
+    val launch = ReminderNotifications.openIntent(context, if (canSnooze) id else null, occurrence)
     builder.setContentIntent(PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
     if (canSnooze) {
       val snooze = PendingIntent.getBroadcast(context, 0, Intent(context, ReminderReceiver::class.java).apply {

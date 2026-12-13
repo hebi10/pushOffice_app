@@ -2,15 +2,28 @@
 function launchRoute(value: string | null): string | null {
   if (!value) return null;
   let path = value;
+  let search = value.includes('?') ? value.slice(value.indexOf('?')).split('#')[0] : '';
   if (!value.startsWith('/')) {
     try {
       const url = new URL(value);
       if (url.protocol.toLowerCase() !== 'pushofficeapp:') return null;
+      search = url.search;
       path = `${url.host}${url.pathname}`;
       if (!path.startsWith('/')) path = '/' + path;
     } catch { return null; }
   }
   path = path.split(/[?#]/, 1)[0];
+  if (path === '/schedule-occurrence') {
+    try {
+      const params = new URLSearchParams(search);
+      const id = params.get('id');
+      const at = params.get('at');
+      if (!id || id.length > 256 || /[\u0000-\u001f\ufffd]/.test(id) ||
+          params.getAll('id').length !== 1 || params.getAll('at').length !== 1 ||
+          !at || !/^\d{1,15}$/.test(at) || Number(at) > 253402300799999) return null;
+      return '/schedule-occurrence?id=' + encodeURIComponent(id) + '&at=' + Number(at);
+    } catch { return null; }
+  }
   if (path === '/' || path === '/(tabs)' || path === '/(tabs)/') return '/(tabs)';
   if (path === '/calendar' || path === '/(tabs)/calendar') return '/calendar';
   if (path === '/briefing' || path === '/(tabs)/briefing') return '/briefing';

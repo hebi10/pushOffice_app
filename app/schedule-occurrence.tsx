@@ -7,7 +7,7 @@ import { AppDialog } from '@/src/components/ui/AppDialog';
 import { EmptyState } from '@/src/components/EmptyState';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { useScheduleDetail } from '@/src/features/schedules';
-import { projectOccurrences, toNativeSchedule } from '@/src/features/schedules/scheduleCodec';
+import { projectOccurrences, refreshDraft, toNativeSchedule } from '@/src/features/schedules/scheduleCodec';
 import { PushOfficeNative } from '@/modules/push-office-native';
 import { dayjs } from '@/src/lib/time';
 import { showError, showNotice, showToast, confirmAction } from '@/src/components/ui/toast';
@@ -46,13 +46,20 @@ export default function ScheduleOccurrenceScreen() {
       PushOfficeNative.mutateScheduleOccurrence(id, at, updated, action, replacement),
     onSuccess: async () => { await query.invalidateQueries({queryKey:['schedules']}); },
   });
+  const [base, setBase] = useState<{ id: string; at: number; title: string; start: string; end: string } | null>(null);
+  const sameSlot = base?.id === id && base.at === at;
+  const dirty = sameSlot && (title !== base.title || start !== base.start || end !== base.end);
+  const conflict = dirty && editVersion !== detail.data?.updatedAt.toMillis();
   useEffect(() => {
-    if (!occurrence || !detail.data) return;
+    if (!occurrence || !detail.data || detail.data.id !== id) return;
+    if (!refreshDraft(sameSlot, editVersion === detail.data.updatedAt.toMillis(), dirty)) return;
+    setBase({id, at, title: occurrence.title, start: dayjs(occurrence.startAt).format(FORMAT),
+      end: occurrence.endAt == null ? '' : dayjs(occurrence.endAt).format(FORMAT)});
     setEditVersion(detail.data.updatedAt.toMillis());
     setTitle(occurrence.title);
     setStart(dayjs(occurrence.startAt).format(FORMAT));
     setEnd(occurrence.endAt == null ? '' : dayjs(occurrence.endAt).format(FORMAT));
-  }, [occurrence, detail.data]);
+  }, [occurrence, detail.data, id, at, editVersion, dirty, sameSlot]);
 
   const apply = async (action: Action) => {
     if (!detail.data || !occurrence || inFlight.current) return;
@@ -104,6 +111,10 @@ export default function ScheduleOccurrenceScreen() {
             <Text style={[s.caption,{color:colors.textSecondary}]}>개별 수정 또는 완료 시 원본 반복 회차를 제외하고 독립 일정으로 분리합니다. 다른 회차에는 영향을 주지 않습니다.</Text>
             <AssistantButton label="전체 반복 일정 관리" icon="repeat-outline" secondary disabled={mutation.isPending || checking} onPress={() => router.push(`/schedule/${id}`)} />
           </AssistantCard>
+          {conflict ? <>
+            <Text accessibilityRole="alert" style={[s.body,{color:colors.text}]}>저장된 반복 일정이 변경되었습니다. 작성 중인 내용은 유지했습니다.</Text>
+            <AssistantButton label="수정 내용 버리고 최신 회차 불러오기" secondary onPress={() => setBase(null)} />
+          </> : null}
           <AssistantCard title="이 회차만 수정" icon="create-outline">
             <AssistantTextField label="제목" value={title} onChangeText={setTitle} maxLength={500}/>
             <AssistantTextField label="시작 (YYYY-MM-DD HH:mm)" value={start} onChangeText={setStart} maxLength={16}/>

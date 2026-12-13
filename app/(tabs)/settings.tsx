@@ -1,3 +1,4 @@
+import { selectedAiStatus } from '@/src/features/ai/modelPresentation';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,6 +29,10 @@ export default function SettingsScreen() {
     const router = useRouter();
     const settings = useAppSelector(x => x.settings);
     const [cap, setCap] = useState<ReminderCapabilities | null>(null);
+    const [installedVersion, setInstalledVersion] = useState('');
+    useEffect(() => {
+      void PushOfficeNative.getInstalledVersion().then(setInstalledVersion).catch(() => setInstalledVersion(''));
+    }, []);
     const [legacy, setLegacy] = useState<LegacyCloudState | null>(null);
     const [recovering, setRecovering] = useState(false);
     const [backupBusy, setBackupBusy] = useState(false);
@@ -41,6 +46,10 @@ export default function SettingsScreen() {
     const [backupPreview, setBackupPreview] = useState<LocalBackupPreview | null>(null);
     const [restoreSchedules, setRestoreSchedules] = useState(true);
     const [restoreSettings, setRestoreSettings] = useState(false);
+    const [changePage, setChangePage] = useState(0);
+    const [mergeExclusions, setMergeExclusions] = useState(false);
+    const [schedulesOnly, setSchedulesOnly] = useState(false);
+    const [selectedAi, setSelectedAi] = useState(() => selectedAiStatus(null));
     const [ai, setAi] = useState<AiStatus>({ status: 'error', message: '기기 지원 상태를 확인하고 있습니다.' });
     const [aiDownloading, setAiDownloading] = useState(false);
     const [aiChecking, setAiChecking] = useState(false);
@@ -64,16 +73,20 @@ export default function SettingsScreen() {
     const [city, setCity] = useState(settings.digestCity);
     const [keywords, setKeywords] = useState(settings.newsKeywords.join(', '));
     const [tickers, setTickers] = useState(settings.stockTickers.join(', '));
-    const [language, setLanguage] = useState(settings.newsLanguage);
+    const [language, setLanguage] = useState(settings.newsLanguage === 'en' ? 'en' : 'ko');
     useEffect(() => { setHour(String(settings.dailyBriefingTime.hour).padStart(2, '0')); setMinute(String(settings.dailyBriefingTime.minute).padStart(2, '0')); }, [settings.dailyBriefingTime.hour, settings.dailyBriefingTime.minute]);
     useEffect(() => setCity(settings.digestCity), [settings.digestCity]);
     useEffect(() => setKeywords(settings.newsKeywords.join(', ')), [settings.newsKeywords]);
     useEffect(() => setTickers(settings.stockTickers.join(', ')), [settings.stockTickers]);
-    useEffect(() => setLanguage(settings.newsLanguage), [settings.newsLanguage]);
+    useEffect(() => setLanguage(settings.newsLanguage === 'en' ? 'en' : 'ko'), [settings.newsLanguage]);
     const checkAiStatus = useCallback(async () => {
       if (aiDownloadInFlight.current) return;
       const requestId = ++aiStatusSequence.current;
       setAiChecking(true);
+      setSelectedAi(selectedAiStatus(null));
+      void PushOfficeNative.getSelectedAiModel().then(selectedAiStatus).then(value => {
+        if (requestId === aiStatusSequence.current) setSelectedAi(value);
+      }).catch(() => { /* AICore download support is checked independently. */ });
       try {
         const result = await PushOfficeNative.getAiStatus();
         if (requestId === aiStatusSequence.current && !aiDownloadInFlight.current) {
@@ -125,6 +138,12 @@ export default function SettingsScreen() {
       try {
         const result = await PushOfficeNative.downloadAiModel();
         setAi(result);
+        if (result.status === 'available') {
+          const revision = aiStatusSequence.current;
+          void PushOfficeNative.getSelectedAiModel().then(selectedAiStatus).then(value => {
+            if (revision === aiStatusSequence.current) setSelectedAi(value);
+          }).catch(() => {});
+        }
         if (result.status === 'error') setNotice({ title: '기기 AI 다운로드', message: result.message });
       } catch {
         const failure: AiStatus = {
@@ -166,6 +185,8 @@ export default function SettingsScreen() {
       setBackupPreview(preview);
       setRestoreSchedules(true);
       setRestoreSettings(false);
+      setMergeExclusions(false);
+      setChangePage(0);
     };
     const saveBackupFile = async (password?: string) => {
       const session = beginBackup();
@@ -173,11 +194,11 @@ export default function SettingsScreen() {
       clearBackupInput();
       setBackupPreview(null);
       try {
-        const result = await exportLocalBackup(password);
+        const result = await exportLocalBackup(password, schedulesOnly);
         if (session !== backupSession.current) return;
         if (result.saved) {
           setLastBackup(result.history);
-          setNotice({ title: '백업 저장 완료', message: '일정 ' + result.count + '건과 사용자 설정을 저장했습니다. ' +
+          setNotice({ title: '백업 저장 완료', message: '일정 ' + result.count + (schedulesOnly ? '건을 저장했습니다. ' : '건과 사용자 설정을 저장했습니다. ') +
             (result.mode === 'encrypted' ? '암호화 백업 비밀번호는 복구할 수 없으므로 안전하게 보관해 주세요.' :
               '일반 JSON 파일은 암호화되지 않으므로 안전한 위치에 보관해 주세요.') +
             (result.historyRecorded ? '' : '\n최근 백업 기록을 저장하지 못했습니다. 파일 저장은 완료되었습니다.') });
@@ -217,14 +238,15 @@ export default function SettingsScreen() {
       const session = beginBackup();
       if (session === null) return;
       try {
-        const result = await restoreLocalBackup(backupPreview, { schedules: restoreSchedules, settings: restoreSettings });
+        const result = await restoreLocalBackup(backupPreview, { schedules: restoreSchedules, settings: restoreSettings, mergeExclusions });
         if (session !== backupSession.current) return;
         setBackupPreview(null);
         refresh();
         const details = '새 일정 ' + result.imported + '건 복원 · 기존 ID ' + result.skipped +
-          '건 건너뜀 · 설정 ' + (result.settingsRestored ? '적용' : '유지');
+          '건 유지 · 반복 일정 ' + result.merged + '건에 제외 회차 추가 · 설정 ' + (result.settingsRestored ? '적용' : '유지');
         setNotice({ title: '백업 복원 결과', message: details +
-          (result.alarmsReady ? '' : '\n알림 재예약을 확인하지 못했습니다. 알림 권한과 예약 상태를 다시 확인해 주세요.') });
+          (result.alarmsReady ? '' : '\n알림 재예약을 확인하지 못했습니다. 알림 권한과 예약 상태를 다시 확인해 주세요.') +
+          (result.widgetsReady ? '' : '\n위젯 갱신을 확인하지 못했습니다. 기본 설정에서 다시 시도해 주세요.') });
       } catch (error) { if (session === backupSession.current) backupFailure(error); }
       finally { finishBackup(); }
     };
@@ -503,7 +525,7 @@ export default function SettingsScreen() {
                         <Text style={{ color: colors.textSecondary }}>{item.sourceApp} · {item.analysis === 'on_device_ai' ? '기기 AI 분석' : '기본 규칙 분석'}</Text>
                         <Text style={{ color: colors.text }}>{item.excerpt}</Text>
                         <View style={{ gap: uiSpacing.xs }}>
-                          {item.triage === 'confirmed_candidate' && item.startAt !== null && item.analysis === 'local_rules' && ai.status === 'available' ? (
+                          {item.triage === 'confirmed_candidate' && item.startAt !== null && item.analysis === 'local_rules' && selectedAi.status === 'available' ? (
                             <AssistantButton label="기기 AI로 다시 분석" icon="sparkles-outline" secondary busy={refiningSuggestionId === item.id} onPress={() => { void refineSuggestion(item.id); }} />
                           ) : null}
                           <AssistantButton label={item.triage === 'needs_confirmation' ? '날짜·시간 확인' : '검토 후 저장'} icon="checkmark-outline" onPress={() => { void reviewSuggestion(item.id); }} />
@@ -531,7 +553,7 @@ export default function SettingsScreen() {
               </SettingsGroup>
               <SettingsGroup title="기기 내 음성과 AI" icon="mic-outline">
                 <SettingsActionRow icon="layers-outline" title="기기 AI 모델 관리"
-                  description="5종 모델 설치·테스트·선택"
+                  description={aiChecking ? '기본 모델 확인 중' : ['5종 모델 설치·테스트·선택', selectedAi.title, selectedAi.message].filter(Boolean).join(' · ')}
                   onPress={() => router.push('/ai-models')} />
                 <SettingsStatusRow
                   icon="sparkles-outline"
@@ -547,7 +569,7 @@ export default function SettingsScreen() {
                     onPress={() => { void downloadAi(); }}
                   />
                 ) : null}
-                {ai.status !== 'available' ? (
+                {ai.status !== 'available' || selectedAi.status !== 'available' ? (
                   <SettingsActionRow
                     icon="refresh-outline"
                     title="기기 AI 상태 다시 확인"
@@ -570,67 +592,11 @@ export default function SettingsScreen() {
             </>
           ) : (
             <>
-              <SettingsGroup
-                title="선택한 외부 정보"
-                icon="cloud-outline"
-                description={externalServiceConfigured
-                  ? `요청할 때만 조회 · 선택 ${externalTypesSelected}종 · 일정 내용 전송 없음`
-                  : `외부 서비스 미연결 · 선택 ${externalTypesSelected}종 · 설정값만 저장`}
-              >
-                <SettingsToggleRow
-                  icon="cloudy-outline"
-                  title="날씨"
-                  description="선택한 도시의 날씨를 조회합니다."
-                  value={settings.digestTypes.weather}
-                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, weather: v } }); }}
-                />
-                <SettingsToggleRow
-                  icon="newspaper-outline"
-                  title="뉴스"
-                  description="선택한 뉴스 지역의 주요 뉴스를 조회합니다. 키워드는 로컬에만 보관합니다."
-                  value={settings.digestTypes.news}
-                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, news: v } }); }}
-                />
-                <SettingsToggleRow
-                  icon="trending-up-outline"
-                  title="주식"
-                  description="관심 종목의 정보를 조회합니다."
-                  value={settings.digestTypes.stocks}
-                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, stocks: v } }); }}
-                />
-                <SettingsActionRow
-                  icon="options-outline"
-                  title="외부 정보 상세 설정"
-                  description="도시·뉴스 지역·종목"
-                  expanded={editingExternal}
-                  onPress={() => { setSaveFeedback(null); setEditingExternal(value => !value); }}
-                />
-                {editingExternal ? (
-                  <View style={{ paddingHorizontal: uiSpacing.xs, paddingVertical: uiSpacing.sm, gap: uiSpacing.sm }}>
-                    {input('날씨 도시', city, setCity)}
-                    <Text style={[s.caption, { color: colors.textSecondary }]}>지원 도시: {BRIEFING_CITIES.map(([ko]) => ko).join(', ')}</Text>
-                    {input('뉴스 키워드 (로컬 보관 · 서버 미전송)', keywords, setKeywords)}
-                    {input('뉴스 지역 (ko: 한국, en: 미국)', language, setLanguage)}
-                    {input('주식 종목 (쉼표 구분, 최대 5개)', tickers, setTickers)}
-                    <AssistantButton label="외부 정보 설정 저장" icon="checkmark-outline" onPress={() => {
-                      void save({
-                        digestCity: city.trim(),
-                        newsKeywords: keywords.split(',').map(x => x.trim()).filter(Boolean),
-                        newsLanguage: language.trim(),
-                        stockTickers: tickers.split(',').map(x => x.trim()).filter(Boolean).slice(0, 5),
-                      }, '외부 정보 설정을 저장했습니다.').then(ok => { if (ok) setEditingExternal(false); });
-                    }} />
-                  </View>
-                ) : null}
-                {saveFeedback && !editingExternal ? (
-                  <View accessibilityRole="alert" style={{ backgroundColor: colors.inputBackground, paddingHorizontal: uiSpacing.sm, paddingVertical: uiSpacing.xs, flexDirection: 'row', alignItems: 'center', gap: uiSpacing.xs }}>
-                    <Ionicons name="checkmark-circle-outline" size={18} color={colors.textSecondary} />
-                    <Text style={{ color: colors.text, flex: 1 }}>{saveFeedback}</Text>
-                  </View>
-                ) : null}
-              </SettingsGroup>
               <SettingsGroup title="로컬 백업과 복원" icon="save-outline" description="일정·설정 파일 직접 관리">
                 <SettingsNote>{lastBackup ? '최근 백업: ' + new Date(lastBackup.savedAt).toLocaleString('ko-KR') + (lastBackup.mode === 'encrypted' ? ' · 암호화' : ' · 일반 JSON') : '최근 백업 기록 없음'}</SettingsNote>
+                <SettingsToggleRow icon="calendar-outline" title="일정만 백업"
+                  description="파일에서 앱 설정을 제외합니다. 이 기능을 지원하는 버전에서 복원하세요."
+                  value={schedulesOnly} disabled={backupBusy || backupMode !== null} onValueChange={setSchedulesOnly} />
                 <SettingsActionRow
                   icon="lock-closed-outline"
                   title="암호화 백업 (권장)"
@@ -677,27 +643,111 @@ export default function SettingsScreen() {
                     <SettingsToggleRow
                       icon="calendar-outline"
                       title="일정 복원"
-                      description="같은 ID는 덮어쓰지 않고 건너뜁니다."
+                      description="기존 일정은 유지하고 신규 일정을 추가합니다."
                       value={restoreSchedules}
                       disabled={backupBusy}
                       onValueChange={setRestoreSchedules}
                     />
-                    <SettingsToggleRow
+                    {restoreSchedules && backupPreview.changes.length > 0 ? <>
+                      <SettingsNote>백업에서 변경·삭제한 반복 회차가 있습니다. 아래 원래 시각을 건너뛰고 기존 일정의 다른 내용은 유지합니다.</SettingsNote>
+                      {backupPreview.changes.slice(changePage * 5,changePage * 5 + 5).map(row => <SettingsNote key={row.id}>
+                        {row.title + ' · ' + row.added.length + '회 · ' + row.added.slice(0,3).map(at => new Date(at).toLocaleString('ko-KR')).join(', ') + (row.added.length > 3 ? ' 외' : '')}
+                      </SettingsNote>)}
+                      {backupPreview.changes.length > 5 ? <>
+                        <SettingsNote>{(changePage+1) + ' / ' + Math.ceil(backupPreview.changes.length/5) + '쪽'}</SettingsNote>
+                        <AssistantButton label="이전 변경 목록" secondary disabled={changePage === 0} onPress={() => setChangePage(page => page-1)}/>
+                        <AssistantButton label="다음 변경 목록" secondary disabled={(changePage+1)*5 >= backupPreview.changes.length} onPress={() => setChangePage(page => page+1)}/>
+                      </> : null}
+                      <SettingsToggleRow icon="repeat-outline" title={'반복 일정 ' + backupPreview.changes.length + '건의 제외 회차 추가'}
+                        description="확인해야 일정 복원을 진행합니다. 취소하면 기존 일정은 바뀌지 않습니다."
+                        value={mergeExclusions} disabled={backupBusy} onValueChange={setMergeExclusions}/>
+                    </> : null}
+                    {backupPreview.payload.settings ? <SettingsToggleRow
                       icon="options-outline"
                       title="설정 적용"
                       description="현재 알림·테마·외부 정보 설정을 변경합니다."
                       value={restoreSettings}
                       disabled={backupBusy}
                       onValueChange={setRestoreSettings}
-                    />
+                    /> : <SettingsNote>앱 설정이 포함되지 않은 일정 전용 백업입니다.</SettingsNote>}
                     <AssistantButton
                       label="선택한 항목 복원"
                       icon="checkmark-outline"
                       busy={backupBusy}
-                      disabled={!restoreSchedules && !restoreSettings}
+                      disabled={(!restoreSchedules && !restoreSettings) || (restoreSchedules && backupPreview.changes.length > 0 && !mergeExclusions)}
                       onPress={() => { void applyBackupFile(); }}
                     />
                     <AssistantButton label="복원 취소" icon="close-outline" secondary disabled={backupBusy} onPress={() => setBackupPreview(null)} />
+                  </View>
+                ) : null}
+              </SettingsGroup>
+              <SettingsGroup
+                title="선택한 외부 정보"
+                icon="cloud-outline"
+                description={externalServiceConfigured
+                  ? `요청할 때만 조회 · 선택 ${externalTypesSelected}종 · 일정 내용 전송 없음`
+                  : `외부 서비스 미연결 · 선택 ${externalTypesSelected}종 · 설정값만 저장`}
+              >
+                {externalServiceConfigured || editingExternal ? <>
+                <SettingsToggleRow
+                  icon="cloudy-outline"
+                  title="날씨"
+                  description="선택한 도시의 날씨를 조회합니다."
+                  value={settings.digestTypes.weather}
+                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, weather: v } }); }}
+                />
+                <SettingsToggleRow
+                  icon="newspaper-outline"
+                  title="뉴스"
+                  description="선택한 뉴스 지역의 주요 뉴스를 조회합니다. 키워드는 로컬에만 보관합니다."
+                  value={settings.digestTypes.news}
+                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, news: v } }); }}
+                />
+                <SettingsToggleRow
+                  icon="trending-up-outline"
+                  title="주식"
+                  description="관심 종목의 정보를 조회합니다."
+                  value={settings.digestTypes.stocks}
+                  onValueChange={v => { void save({ digestTypes: { ...settings.digestTypes, stocks: v } }); }}
+                />
+                </> : null}
+                <SettingsActionRow
+                  icon="options-outline"
+                  title="외부 정보 상세 설정"
+                  description="도시·뉴스 지역·종목"
+                  expanded={editingExternal}
+                  onPress={() => { setSaveFeedback(null); setEditingExternal(value => !value); }}
+                />
+                {editingExternal ? (
+                  <View style={{ paddingHorizontal: uiSpacing.xs, paddingVertical: uiSpacing.sm, gap: uiSpacing.sm }}>
+                    {input('날씨 도시', city, setCity)}
+                    <Text style={[s.caption, { color: colors.textSecondary }]}>지원 도시: {BRIEFING_CITIES.map(([ko]) => ko).join(', ')}</Text>
+                    {input('뉴스 키워드 (로컬 보관 · 서버 미전송)', keywords, setKeywords)}
+                    <SettingsNote>뉴스 지역</SettingsNote>
+                    <SettingsChoiceRow icon="globe-outline" title="한국" selected={language === 'ko'} onPress={() => setLanguage('ko')} />
+                    <SettingsChoiceRow icon="globe-outline" title="미국" selected={language === 'en'} onPress={() => setLanguage('en')} />
+                    {input('주식 종목 (쉼표 구분, 최대 5개)', tickers, setTickers)}
+                    <AssistantButton label="외부 정보 설정 저장" icon="checkmark-outline" onPress={() => {
+                      const news = keywords.split(',').map(x => x.trim()).filter(Boolean);
+                      const symbols = tickers.split(',').map(x => x.trim()).filter(Boolean);
+                      if (city.trim().length > 200 || news.length > 50 || news.some(x => x.length > 150) ||
+                          symbols.length > 5 || symbols.some(x => x.length > 80)) {
+                        setNotice({title:'외부 정보 설정 확인',message:'도시는 200자, 뉴스 키워드는 50개·각 150자, 종목은 5개·각 80자까지 입력해 주세요.'});
+                        return;
+                      }
+                      void save({
+                        digestCity: city.trim(),
+                        newsKeywords: keywords.split(',').map(x => x.trim()).filter(Boolean),
+                        newsLanguage: language.trim(),
+                        stockTickers: tickers.split(',').map(x => x.trim()).filter(Boolean).slice(0, 5),
+                      }, '외부 정보 설정을 저장했습니다.').then(ok => { if (ok) setEditingExternal(false); });
+                    }} />
+                  </View>
+                ) : null}
+                {saveFeedback && !editingExternal ? (
+                  <View accessibilityRole="alert" style={{ backgroundColor: colors.inputBackground, paddingHorizontal: uiSpacing.sm, paddingVertical: uiSpacing.xs, flexDirection: 'row', alignItems: 'center', gap: uiSpacing.xs }}>
+                    <Ionicons name="checkmark-circle-outline" size={18} color={colors.textSecondary} />
+                    <Text style={{ color: colors.text, flex: 1 }}>{saveFeedback}</Text>
                   </View>
                 ) : null}
               </SettingsGroup>
@@ -719,6 +769,7 @@ export default function SettingsScreen() {
                 <SettingsNote>앱 삭제 전 고급 설정에서 일정·설정을 파일로 백업해 주세요.</SettingsNote>
               </SettingsGroup>
               <SettingsGroup title="개인정보와 지원" icon="shield-checkmark-outline">
+                {installedVersion ? <SettingsNote>설치 버전 {installedVersion}</SettingsNote> : null}
                 <SettingsNote>기기 AI 상태 확인 시 ML Kit가 식별자와 진단 정보를 처리할 수 있습니다.</SettingsNote>
                 <SettingsActionRow
                   icon="document-text-outline"

@@ -7,7 +7,6 @@
 import { Loading } from '@/src/components/Loading';
 import { ScreenIntro } from '@/src/components/ui/ScreenIntro';
 import { AssistantButton } from '@/src/components/AssistantUI';
-import { APP_FONT_FAMILY } from '@/src/lib/typography';
 import { uiRadii, uiSizes, uiSpacing, uiTypography } from '@/src/lib/designTokens';
 import { confirmAction, showError, showToast } from '@/src/components/ui/toast';
 import { useTheme } from '@/src/contexts/ThemeContext';

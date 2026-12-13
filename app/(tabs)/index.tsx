@@ -1,3 +1,4 @@
+import { selectedAiStatus } from '@/src/features/ai/modelPresentation';
 import { AssistantButton, AssistantCard, assistantStyles as s } from '@/src/components/AssistantUI';
 import { ScreenIntro } from '@/src/components/ui/ScreenIntro';
 import { Ionicons } from '@expo/vector-icons';
@@ -32,7 +33,7 @@ export default function HomeScreen() {
     const uid = useAppSelector(x => x.auth.uid);
     const schedules = useSchedules();
     const external = useGenerateDigest();
-    const [ai, setAi] = useState({ status: 'unavailable', message: '기기 지원 상태를 확인하고 있습니다.' });
+    const [ai, setAi] = useState(() => selectedAiStatus(null));
     const { items: notificationSuggestions, status: notificationFeature, error: suggestionError, refreshing: suggestionsRefreshing, refresh: refreshSuggestions } = useLiveNotificationSuggestions();
     const [showNotificationDisclosure, setShowNotificationDisclosure] = useState(false);
     const [showAllSuggestions, setShowAllSuggestions] = useState(false);
@@ -59,11 +60,11 @@ export default function HomeScreen() {
         let statusRevision = 0;
         const refresh = () => {
             request.setActive(AppState.currentState === 'active');
-            setRefined(''); setBusy(false);
+            setRefined(''); setBusy(false); setAi(selectedAiStatus(null));
             const revision = ++statusRevision;
             if (AppState.currentState !== 'active') return;
-            PushOfficeNative.getAiStatus().then(value => { if (revision === statusRevision) setAi(value); })
-                .catch(() => { if (revision === statusRevision) setAi({ status: 'unavailable', message: '이 Android 빌드에서는 로컬 AI를 사용할 수 없습니다.' }); });
+            PushOfficeNative.getSelectedAiModel().then(selectedAiStatus).then(value => { if (revision === statusRevision) setAi(value); })
+                .catch(() => { if (revision === statusRevision) setAi(selectedAiStatus(null)); });
         };
         refresh();
         const sub = AppState.addEventListener('change', refresh);
@@ -106,7 +107,7 @@ export default function HomeScreen() {
             () => PushOfficeNative.generateBriefing(`한국어로 짧고 친절한 일정 브리핑을 작성하세요. 없는 사실을 추가하지 마세요. ${summary}`),
             { result: setRefined, error: e => showError(e, '로컬 AI 요약을 만들 수 없습니다.'), finish: () => {
                 setBusy(false);
-                PushOfficeNative.getAiStatus().then(value => { if (valid()) setAi(value); }).catch(() => {});
+                PushOfficeNative.getSelectedAiModel().then(selectedAiStatus).then(value => { if (valid()) setAi(value); }).catch(() => { if (valid()) setAi(selectedAiStatus(null)); });
             } });
     };
     const nextAt = next?.startAt?.toDate?.();
@@ -218,7 +219,7 @@ export default function HomeScreen() {
                 {refined || todayHeadline}
               </Text>
               <Text style={[s.caption, { color: colors.textSecondary }]}>
-                {refined ? 'Gemini Nano가 기기에서 정리한 브리핑' : '기기에 저장된 일정만으로 만든 요약'}
+                {refined ? (ai.title === 'Gemini Nano' ? 'Gemini Nano가 기기에서 정리한 브리핑' : (ai.title || '기기 AI') + ' · 기기에서 정리한 브리핑') : '기기에 저장된 일정만으로 만든 요약'}
               </Text>
             </View>
           </View>
@@ -235,7 +236,7 @@ export default function HomeScreen() {
         </View>
         </View>
 
-        {(schedules.isLoading || schedules.isError || todayItems.length > 0) ? (
+        {(schedules.isLoading || schedules.isError || todayItems.length > (nextIsInTodayAgenda ? 1 : 0)) ? (
           <AssistantCard title="오늘 일정" icon="list-outline" compact>
           <View style={styles.agendaHeading}>
             <Text style={[s.caption, { color: colors.textSecondary }]}>
@@ -334,7 +335,7 @@ export default function HomeScreen() {
           </AssistantCard>
         ) : null}
 
-        <View style={styles.externalSection}>
+        {externalServiceConfigured || externalTypesSelected ? <View style={styles.externalSection}>
           <AssistantCard title="외부 브리핑" icon="cloud-outline" compact>
             <Text style={[s.caption, { color: colors.textSecondary }]}>
               {!externalTypesSelected
@@ -374,7 +375,7 @@ export default function HomeScreen() {
           {externalResultForToday && external.data?.weatherData ? <BriefingWeatherCard {...external.data.weatherData} /> : null}
           {externalResultForToday && external.data?.newsData ? <BriefingNewsCard items={external.data.newsData} /> : null}
           {externalResultForToday && external.data?.stockData ? <BriefingStockCard items={external.data.stockData} /> : null}
-        </View>
+        </View> : null}
       </ScrollView>
       <AppDialog
         visible={showNotificationDisclosure}
