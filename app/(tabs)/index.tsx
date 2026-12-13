@@ -235,7 +235,7 @@ export default function HomeScreen() {
         </View>
         </View>
 
-        {(schedules.isLoading || schedules.isError || todayItems.length > 0) ? (
+        {(schedules.isLoading || schedules.isError || todayItems.length > (nextIsInTodayAgenda ? 1 : 0)) ? (
           <AssistantCard title="오늘 일정" icon="list-outline" compact>
           <View style={styles.agendaHeading}>
             <Text style={[s.caption, { color: colors.textSecondary }]}>
@@ -334,7 +334,7 @@ export default function HomeScreen() {
           </AssistantCard>
         ) : null}
 
-        <View style={styles.externalSection}>
+        {externalServiceConfigured || externalTypesSelected ? <View style={styles.externalSection}>
           <AssistantCard title="외부 브리핑" icon="cloud-outline" compact>
             <Text style={[s.caption, { color: colors.textSecondary }]}>
               {!externalTypesSelected
@@ -374,7 +374,7 @@ export default function HomeScreen() {
           {externalResultForToday && external.data?.weatherData ? <BriefingWeatherCard {...external.data.weatherData} /> : null}
           {externalResultForToday && external.data?.newsData ? <BriefingNewsCard items={external.data.newsData} /> : null}
           {externalResultForToday && external.data?.stockData ? <BriefingStockCard items={external.data.stockData} /> : null}
-        </View>
+        </View> : null}
       </ScrollView>
       <AppDialog
         visible={showNotificationDisclosure}

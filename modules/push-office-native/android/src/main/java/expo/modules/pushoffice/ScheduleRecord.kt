@@ -21,7 +21,9 @@ data class ScheduleRecord(
   val category: String? = null,
   val reminderOffsets: List<Int> = listOf(0),
   val completedAt: Long? = null,
-  val excludedStarts: List<Long> = emptyList()
+  val excludedStarts: List<Long> = emptyList(),
+  val originId: String? = null,
+  val originAt: Long? = null
 ) {
   companion object {
     fun fromMap(value: Map<String, Any?>): ScheduleRecord {
@@ -41,7 +43,8 @@ data class ScheduleRecord(
         ScheduleExtras.fromMap(value, "location"),
         ScheduleExtras.fromMap(value, "meetingUrl"),
         ScheduleExtras.fromMap(value, "notes"), ScheduleCategory.fromMap(value),
-        ScheduleReminders.fromMap(value), ScheduleReminders.completedAt(value["completedAt"]), ScheduleOccurrences.fromMap(value))
+        ScheduleReminders.fromMap(value), ScheduleReminders.completedAt(value["completedAt"]), ScheduleOccurrences.fromMap(value),
+        value["originId"]?.let { string("originId") }, value["originAt"]?.let { epoch("originAt") })
     }
   }
 }

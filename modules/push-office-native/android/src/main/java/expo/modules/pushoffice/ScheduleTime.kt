@@ -55,6 +55,11 @@ object ScheduleTime {
     ScheduleReminders.validate(record.reminderOffsets)
     ScheduleReminders.completedAt(record.completedAt)
     ScheduleOccurrences.validate(record.excludedStarts)
+    require((record.originId == null && record.originAt == null) ||
+      (!record.originId.isNullOrBlank() && record.originId.length <= 256 && record.originId != record.id &&
+        record.originAt != null && record.originAt in 0..ScheduleOccurrences.MAX_EPOCH)) {
+      "원본 회차 정보가 올바르지 않습니다."
+    }
     require(record.excludedStarts.isEmpty() || record.repeatType != "none" && record.excludedStarts.all { it >= record.startAt }) {
       "제외 회차는 반복 기준일 이후에만 설정할 수 있습니다."
     }

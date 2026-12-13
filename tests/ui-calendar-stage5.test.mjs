@@ -26,7 +26,9 @@ test('PO-UI-05 keeps calendar first, selected-date summary, quick entry, then ag
 
 test('PO-UI-05 markers display one to three dots using the same occurrence list', () => {
   assert.match(calendar, /for \(const item of schedules\.data \?\? \[\]\)/);
-  assert.match(calendar, /counts\.set\(date, \(counts\.get\(date\) \?\? 0\) \+ 1\)/);
+  assert.match(calendar, /for \(const \[date, rows\] of dates\) if \(rows\.length\) counts\.set\(date, rows\.length\)/);
+  assert.match(calendar, /date >= start && date <= last/);
+  assert.match(calendar, /dates\.get\(selected\)/);
   assert.match(calendar, /Math\.min\(count, 3\)/);
   assert.match(calendar, /markingType="multi-dot"/);
   assert.match(calendar, /selectedDotColor: colors\.onPrimary/);

@@ -555,6 +555,13 @@ class QuickEntryActivity : Activity() {
       accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     root.addView(localizedSummary)
+    val optionsSummary = TextView(this).apply {
+      textSize=13f
+      setTextColor(secondary)
+      setPadding(dp(3),0,dp(3),dp(6))
+      accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    root.addView(optionsSummary)
     val titleField=field("일정 제목","일정 제목",title,compact=true)
     sectionLabel("일정 카테고리", "선택 사항 · 기존 일정은 미분류로 유지됩니다.")
     val categories = ScheduleCategory.options
@@ -858,8 +865,15 @@ class QuickEntryActivity : Activity() {
     }
     fun updateReminderSummary() {
       val labels = selectedOffsets.sorted().joinToString(", ") { ScheduleReminders.label(it) }
+      val selectedRepeat = repeatLabels.getOrNull(spinner.selectedItemPosition) ?: repeatLabels.first()
+      val alerts = if (original?.notificationEnabled == false) "알림 끔" else "알림 " + labels
+      optionsSummary.text = "$selectedRepeat · $alerts"
       reminderSummary.text = "알림 시점 · " + labels
       reminderSummary.contentDescription = "알림 시점 설정 · " + labels
+    }
+    spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+      override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = updateReminderSummary()
+      override fun onNothingSelected(parent: AdapterView<*>?) = Unit
     }
     updateReminderSummary()
     reminderSummary.setOnClickListener {
