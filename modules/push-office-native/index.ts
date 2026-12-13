@@ -19,6 +19,8 @@ export interface NativeSchedule {
   reminderOffsets?: number[];
   completedAt?: number | null;
   excludedStarts?: number[];
+  originId?: string | null;
+  originAt?: number | null;
   isAllDay: boolean;
   repeatType: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
   notificationEnabled: boolean;
@@ -128,7 +130,7 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   /** Android SAF: user chooses the file. A cancelled picker returns null. */
   pickLocalBackupDocument(): Promise<string | null>;
   /** Atomic, existing IDs are never overwritten; alarm refresh failure is reported separately. */
-  importBackupSchedules(records: NativeSchedule[]): Promise<{ imported: number; alarmsReady: boolean }>;
+  importBackupSchedules(records: NativeSchedule[], approved: {id:string; version:number}[]): Promise<ScheduleSyncResult & { imported: number }>;
   getNotificationSuggestionStatus(): Promise<NotificationSuggestionStatus>;
   getNotificationSuggestionSnapshot(): Promise<{status: NotificationSuggestionStatus; items: NotificationSuggestion[]}>;
   setNotificationCaptureEnabled(enabled: boolean): Promise<boolean>;
@@ -141,12 +143,14 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   openVoiceQuickEntry(): Promise<void>;
   /** Actual system tile-add callback: added, already_added, not_added, error_<code>, unsupported_manual. */
   requestAddTile(): Promise<string>;
+  getInstalledVersion(): Promise<string>;
   getQuickTileEnabled(): Promise<boolean>;
   setQuickTileEnabled(enabled: boolean): Promise<boolean>;
   /** Request accepted by launcher; true does not mean the user placed the widget. */
   requestPinWidget(kind: 'small' | 'agenda'): Promise<boolean>;
   getAiStatus(): Promise<AiStatus>;
   downloadAiModel(): Promise<AiStatus>;
+  getSelectedAiModel(): Promise<AiModelInfo | null>;
   listAiModels(): Promise<AiModelInfo[]>;
   downloadAiModelById(id: string): Promise<AiModelActionResult>;
   removeAiModel(id: string): Promise<AiModelActionResult>;
@@ -158,7 +162,8 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   setUiTheme(mode: 'system' | 'light' | 'dark'): Promise<void>;
   getSchedules(): Promise<NativeSchedule[]>;
   checkScheduleConflicts(record: NativeSchedule, ignoreOccurrenceAt: number | null): Promise<ScheduleConflict[]>;
-  saveSchedule(record: NativeSchedule): Promise<NativeSchedule & ScheduleSyncResult>;
+  getScheduleById(id: string): Promise<NativeSchedule | null>;
+  saveSchedule(record: NativeSchedule & { expectedUpdatedAt?: number }): Promise<NativeSchedule & ScheduleSyncResult>;
   /** Import without overwriting existing ids, retaining history without reserving past alarms. */
   importSchedules(records: NativeSchedule[]): Promise<number>;
   deleteSchedule(id: string): Promise<ScheduleSyncResult>;
@@ -196,11 +201,13 @@ export const PushOfficeNative: PushOfficeNativeModule = native ?? ({
   openNotificationSuggestion: unavailable,
   openVoiceQuickEntry: unavailable,
   requestAddTile: unavailable,
+  getInstalledVersion: async () => '',
   getQuickTileEnabled: async () => false,
   setQuickTileEnabled: unavailable,
   requestPinWidget: unavailable,
   getAiStatus: async () => ({ status: 'unavailable', message: '기기 AI는 지원되는 Android 기기에서 사용할 수 있습니다.' }),
   downloadAiModel: unavailable,
+  getSelectedAiModel: async () => null,
   listAiModels: async () => [],
   downloadAiModelById: unavailable,
   removeAiModel: unavailable,
@@ -211,6 +218,7 @@ export const PushOfficeNative: PushOfficeNativeModule = native ?? ({
   refreshWidgets: unavailable,
   setUiTheme: unavailable,
   getSchedules: async () => [],
+  getScheduleById: unavailable,
   saveSchedule: unavailable,
   checkScheduleConflicts: unavailable,
   importSchedules: unavailable,

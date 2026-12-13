@@ -145,7 +145,7 @@ def find(label: str, bottom: bool = False, class_name: str | None = None) -> tup
 
 def tap(label: str, bottom: bool = False, scroll: bool = False) -> None:
     target = None
-    for attempt in range(5 if scroll else 3):
+    for attempt in range(8 if scroll else 3):
         target = find(label, bottom=bottom)
         if target:
             break
@@ -162,6 +162,16 @@ def tap(label: str, bottom: bool = False, scroll: bool = False) -> None:
 def scroll_native_confirmation(root: ET.Element) -> None:
     swipe = tuple(map(str, native_scroll_swipe(root, APP)))
     adb("shell", "input", "swipe", *swipe, "420")
+
+
+def tap_settings_start() -> None:
+    for _ in range(7):
+        if find("기본 설정") is not None:
+            tap("기본 설정")
+            return
+        adb("shell", "input", "swipe", "360", "380", "360", "1400", "500")
+        time.sleep(1)
+    raise RuntimeError("Settings tab selector was not reachable after scrolling")
 
 
 def tap_exact(label: str, *, class_name: str | None = None, scroll_native: bool = False) -> None:
@@ -219,11 +229,21 @@ screenshot("03d-settings-save-notice", "inline feedback after saving settings")
 tap("고급 설정")
 screenshot("04-settings-advanced", "advanced settings")
 tap("외부 정보 상세 설정", scroll=True)
+for _ in range(4):
+    if find("날씨 도시") is not None:
+        break
+    adb("shell", "input", "swipe", "360", "1140", "360", "800", "460")
+    time.sleep(1)
+if find("날씨 도시") is None:
+    raise RuntimeError("Expanded weather input was not visible")
 screenshot("04a-settings-external-fields", "advanced settings with external fields expanded")
-tap("외부 정보 상세 설정", scroll=True)
-adb("shell", "input", "swipe", "360", "380", "360", "1400", "500")
-adb("shell", "input", "swipe", "360", "380", "360", "1400", "500")
-tap("기본 설정")
+for _ in range(4):
+    if find("외부 정보 상세 설정") is not None:
+        break
+    adb("shell", "input", "swipe", "360", "650", "360", "1040", "460")
+    time.sleep(1)
+tap("외부 정보 상세 설정")
+tap_settings_start()
 screenshot("03a-settings-basic-return", "basic settings after switching sections")
 tap("홈", bottom=True)
 tap("일정 빠르게 추가")
@@ -329,9 +349,7 @@ tap("고급 설정")
 tap("어두운 테마", scroll=True)
 time.sleep(6)
 screenshot("04b-settings-advanced-dark", "advanced settings with explicit dark app theme")
-adb("shell", "input", "swipe", "360", "380", "360", "1400", "500")
-adb("shell", "input", "swipe", "360", "380", "360", "1400", "500")
-tap("기본 설정")
+tap_settings_start()
 screenshot("03b-settings-basic-dark", "basic settings with explicit dark app theme")
 tap("홈", bottom=True)
 screenshot("10-home-dark", "home with explicit dark app theme")

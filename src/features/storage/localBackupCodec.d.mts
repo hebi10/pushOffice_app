@@ -7,11 +7,11 @@ export interface LocalBackupPayload {
   version: 1;
   exportedAt: string;
   schedules: NativeSchedule[];
-  settings: UserSettings;
+  settings: UserSettings | null;
 }
 export declare function createLocalBackup(
   schedules: NativeSchedule[],
-  settings: UserSettings,
+  settings: UserSettings | null,
   hash: (value: string) => Promise<string>,
   now?: Date
 ): Promise<string>;
@@ -19,3 +19,8 @@ export declare function parseLocalBackup(
   text: string,
   hash: (value: string) => Promise<string>
 ): Promise<LocalBackupPayload>;
+
+export declare function planBackupMerge(current: NativeSchedule[], incoming: NativeSchedule[]): {
+  newCount: number; existingCount: number;
+  changes: Array<{id:string; title:string; version:number; added:number[]}>;
+};

@@ -247,11 +247,16 @@ internal object AiModelDownloadStore {
     return true
   }
 
-  suspend fun list(ctx: Context): List<Map<String, Any>> {
-    val nano = NanoClient.status()
+  // A home refresh should not hash every downloaded model or wait on an unrelated AICore.
+  suspend fun selectedModel(ctx: Context): Map<String, Any>? =
+    list(ctx, selectedOnly = true).singleOrNull { it["selected"] == true }
+
+  suspend fun list(ctx: Context, selectedOnly: Boolean = false): List<Map<String, Any>> {
+    val requested = if (selectedOnly) withContext(Dispatchers.IO) { selected(ctx) } else null
+    val nano = if (requested == null || requested == "gemini-nano") NanoClient.status() else emptyMap()
     return operations.withLock { withContext(Dispatchers.IO) {
       val resources = capacity(ctx)
-      val rows = AiModelCatalog.models.map { model ->
+      val rows = AiModelCatalog.models.filter { requested == null || it.id == requested }.map { model ->
         val status = if (model.file == null) {
           mapOf("state" to (nano["status"]?.toString() ?: "error"), "message" to (nano["message"]?.toString() ?: ""))
         } else try {

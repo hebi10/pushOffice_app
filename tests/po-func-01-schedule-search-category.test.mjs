@@ -81,7 +81,9 @@ test('UI and native persistence preserve explicit categories and use unexpanded 
   assert.match(detail, /category: normalizeScheduleCategory\(category\)/);
   assert.match(native, /categorySpinner\.selectedItemPosition/);
   assert.match(native, /category=category/);
-  assert.match(store, /"push_office_local\.db", null, 5/);
+  assert.match(store, /"push_office_local\.db", null, 6/);
+  assert.match(store, /ALTER TABLE schedules ADD COLUMN originId TEXT/);
+  assert.match(store, /ALTER TABLE schedules ADD COLUMN originAt INTEGER/);
   assert.match(store, /ALTER TABLE schedules ADD COLUMN category TEXT/);
   assert.doesNotMatch(store, /DROP TABLE schedules/);
 });

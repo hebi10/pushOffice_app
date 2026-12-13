@@ -17,7 +17,7 @@ const REPEAT_LABEL: Record<string, string> = {
   yearly: '매년 반복',
 };
 
-export function ScheduleItem({ schedule, variant = 'default' }: { schedule: ScheduleDoc; variant?: 'default' | 'calendar' | 'search' }) {
+export function ScheduleItem({ schedule, variant = 'default', continuing = false }: { schedule: ScheduleDoc; continuing?: boolean; variant?: 'default' | 'calendar' | 'search' }) {
   const { colors } = useTheme();
   const layout = useAdaptiveLayout();
   const calendar = variant === 'calendar';
@@ -25,7 +25,7 @@ export function ScheduleItem({ schedule, variant = 'default' }: { schedule: Sche
   const completed = schedule.completedAt != null;
   const startAt = schedule.startAt?.toDate?.() ?? new Date();
   const endAt = schedule.endAt?.toDate?.();
-  const time = schedule.isAllDay ? '종일' : dayjs(startAt).format('HH:mm');
+  const time = continuing ? '진행 중' : schedule.isAllDay ? '종일' : dayjs(startAt).format('HH:mm');
   const dateStr = dayjs(startAt).format(search ? 'YYYY년 M월 D일 (ddd)' : 'M월 D일 (ddd)');
   const categoryLabel = scheduleCategoryLabel(schedule.category);
   const repeatLabel = REPEAT_LABEL[schedule.repeatType] ?? '';

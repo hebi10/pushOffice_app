@@ -56,6 +56,8 @@ export interface ScheduleDoc {
   /** Epoch milliseconds; null means active. Completion applies to the stored series. */
   completedAt?: number | null;
   excludedStarts?: number[];
+  originId?: string | null;
+  originAt?: number | null;
   /** Native canonical IANA zone of the immutable recurrence anchor. */
   anchorZone?: string;
   id?: string;
