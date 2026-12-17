@@ -1,0 +1,93 @@
+name: Push Office PR 108 screen preview
+
+on:
+  pull_request:
+    branches: [main]
+    types: [synchronize]
+    paths:
+      - '.github/workflows/po2-screen-preview.yml'
+      - 'tools/ui/capture_po2_preview.py'
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: github.repository == 'hebi10/pushOffice_app' && github.event.pull_request.number == 108 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      EXPO_PUBLIC_INBOX_PREVIEW: '1'
+      PREVIEW_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      # GitHub's PR path filter includes the entire PR on each push. Only start
+      # the emulator when this specific revision changes the preview tooling.
+      - id: scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PREVIEW_SHA"
+          changed=$(git diff --name-only HEAD^ HEAD -- .github/workflows/po2-screen-preview.yml tools/ui/capture_po2_preview.py)
+          if [[ -n "$changed" ]]; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: steps.scope.outputs.run == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/cache/restore@v4
+        if: steps.scope.outputs.run == 'true'
+        with:
+          path: ~/.cache/push-office/gradle-8.14.3-bin.zip
+          key: push-office-gradle-8.14.3-bd711022-v1
+      - name: Build bundled emulator APK without release credentials
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          npm ci
+          npx --no-install expo prebuild --platform android --clean --no-install
+          bash .github/ci/bootstrap-gradle.sh
+          cd android
+          grep -Eq 'signingConfig[ =]+signingConfigs.debug' app/build.gradle
+          bash ../.github/ci/retry-gradle-resolution.sh ./gradlew -I ../.github/ci/kotlin-compiler-mirror.init.gradle :app:assembleRelease \
+            --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g' \
+            -Pkotlin.compiler.execution.strategy=in-process -PreactNativeArchitectures=x86_64
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -F 'CN=Android Debug'
+      - name: Prepare isolated emulator and image resizing
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Capture five tabs and in-memory examples
+        if: steps.scope.outputs.run == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -timezone Asia/Seoul
+          disable-animations: true
+          script: python3 tools/ui/capture_po2_preview.py
+      - name: Preserve original PNGs, reduced comparison sheet and partial results
+        if: always() && steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PushOffice-PR108-preview-${{ github.event.pull_request.head.sha }}
+          path: po2-preview/
+          if-no-files-found: warn
+          retention-days: 7
