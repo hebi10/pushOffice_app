@@ -78,6 +78,18 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash tools/ui/run_po_backup_qa.sh
+      - name: Require complete native instrumentation XML
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          root = Path('modules/push-office-native/android/build/outputs/androidTest-results/connected')
+          cases = [case for report in root.rglob('TEST-*.xml') for case in ElementTree.parse(report).iter('testcase')]
+          names = {(case.attrib['classname'], case.attrib['name']) for case in cases}
+          if len(names) < 16 or any(case.find(tag) is not None for case in cases for tag in ('failure', 'error', 'skipped')):
+              raise SystemExit(f'Incomplete instrumentation evidence ({len(names)} distinct cases). Check XML for missing, failed or skipped tests.')
+          print(f'Verified {len(names)} distinct Android instrumentation cases')
+          PY
       - name: Keep Android instrumentation reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -86,5 +98,7 @@ jobs:
           path: |
             android/**/build/reports/androidTests/connected/**
             android/**/build/outputs/androidTest-results/connected/**
-          if-no-files-found: warn
+            modules/push-office-native/android/build/reports/androidTests/connected/**
+            modules/push-office-native/android/build/outputs/androidTest-results/connected/**
+          if-no-files-found: error
           retention-days: 14
