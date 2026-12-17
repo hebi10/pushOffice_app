@@ -17,6 +17,17 @@ test('inbox titles and unknown origins are never prefilled for transfer',()=>{
   assert.equal(forSelection(draft,{}).title,'회의');
 });
 
+test('a restored notification without the optional source map requires an explicit transfer title',()=>{
+  for (const sourceText of ['', '  ', undefined]) {
+    const local=draftFor({...event,sourceText,title:'원문이 들어간 제목'});
+    const selected=forSelection(local,{});
+    assert.equal(local.title,'원문이 들어간 제목');
+    assert.equal(selected.title,'');
+    assert.throws(()=>payloadFor(selected));
+    assert.equal(payloadFor({...selected,title:'직접 입력'}).summary,'직접 입력');
+  }
+});
+
 test('missing app calendar retains primary events without sending or creating anything',async()=>{
   for (const status of [404,410]) {
     const result=await readCalendars(async(method,path)=>{

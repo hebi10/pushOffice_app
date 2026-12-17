@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from internal_release_pipeline import CONFIG, MANUAL_NAME, Orchestrator, initial_settings
 
@@ -31,6 +31,35 @@ def settings(repo="hebi10/quickcut", **overrides):
 
 
 class InternalReleaseSafetyTests(unittest.TestCase):
+    def test_push_office_requires_each_instrumentation_and_capture_job(self):
+        pipe = Mock(spec=Orchestrator)
+        pipe.name = "pushoffice_app"
+        pipe.min_qa_jobs = CONFIG[pipe.name][2]
+        names = [
+            "native-api29 / Android API 29 widget and quick-entry instrumentation",
+            "native-api35-36 / API 35 widget/tile instrumentation and app smoke",
+            "native-api35-36 / API 36 widget/tile instrumentation and app smoke",
+            "real-app-captures / screenshots",
+        ]
+        gates = ["Verify exact final main SHA"] + [
+            prefix + " / Require exact final main SHA"
+            for prefix in ("native-api29", "native-api35-36", "real-app-captures")
+        ]
+        jobs = [dict(name=name, status="completed", conclusion="success") for name in gates + names]
+        pipe.jobs.return_value = jobs
+        Orchestrator.checked_device_qa(pipe, 123)
+        pipe.write.assert_called_once_with(stage="device_qa_success", qa_run_id=123)
+        pipe.write.reset_mock()
+        for missing in names:
+            for outcome in (None, "skipped", "failure"):
+                with self.subTest(missing=missing, outcome=outcome):
+                    pipe.jobs.return_value = [job for job in jobs if job["name"] != missing]
+                    if outcome:
+                        pipe.jobs.return_value.append(dict(name=missing, status="completed", conclusion=outcome))
+                    with self.assertRaisesRegex(RuntimeError, "skipped or missing"):
+                        Orchestrator.checked_device_qa(pipe, 123)
+        pipe.write.assert_not_called()
+
     def test_all_supported_apps_have_exact_final_manual_qa(self):
         self.assertEqual(len(CONFIG), 12)
         self.assertEqual(set(CONFIG), set(MANUAL_NAME))

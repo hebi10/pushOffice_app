@@ -47,3 +47,7 @@ app-example
 # Downloaded signing credentials
 /credentials.json
 /credentials/
+
+# Static Hosting staging and local Firebase CLI cache
+/.firebase/
+/firebase-site/privacy/

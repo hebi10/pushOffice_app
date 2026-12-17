@@ -7,6 +7,18 @@ const read = p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const provider={providerId:'google.com',uid:'google-42',email:'person@example.test',displayName:'테스트'};
 const user={uid:'firebase-1',isAnonymous:false,emailVerified:true,providerData:[provider]};
 
+test('final Android QA forwards only the Firebase web key and blocks an unconfigured capture build',()=>{
+  const caller=read('.github/workflows/final-device-qa.yml');
+  const captures=read('.github/workflows/ui-screenshots.yml');
+  const key='EXPO_PUBLIC_FIREBASE_API_KEY';
+  assert.doesNotMatch(caller,/secrets:\s*inherit/);
+  assert.deepEqual(caller.match(/secrets\.\w+/g),['secrets.'+key]);
+  assert.match(caller,/uses: \.\/\.github\/workflows\/ui-screenshots\.yml\s+secrets:\s+EXPO_PUBLIC_FIREBASE_API_KEY: \$\{\{ secrets\.EXPO_PUBLIC_FIREBASE_API_KEY \}\}/);
+  assert.match(captures,/workflow_call:\s+secrets:\s+EXPO_PUBLIC_FIREBASE_API_KEY:\s+required: true/);
+  const beforeBuild=captures.split('npx --no-install expo prebuild')[0];
+  assert.match(beforeBuild,/for name in EXPO_PUBLIC_FIREBASE_API_KEY[^\n]*\n\s+test -n "\$\{!name:-\}" \|\| \{ echo "::error::Missing build setting \$name"; exit 1; \}/);
+});
+
 test('PO2 obtains the OpenID subject from Firebase’s Google provider only',()=>{
   const other={...provider,uid:'other',providerId:'password'};
   const profile=profileFor({...user,providerData:[other,provider]});

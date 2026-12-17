@@ -47,5 +47,7 @@ jobs:
   real-app-captures:
     needs: validate-source
     uses: ./.github/workflows/ui-screenshots.yml
+    secrets:
+      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.EXPO_PUBLIC_FIREBASE_API_KEY }}
     with:
       expected_main_sha: ${{ inputs.expected_main_sha }}

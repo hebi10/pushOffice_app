@@ -2,7 +2,7 @@ import type { ScheduleDoc } from '../../types';
 
 type When = { dateTime?: string; timeZone?: string; date?: string };
 export type RemoteEvent = { id: string; etag?: string; summary?: string; status?: string; start?: When; end?: When };
-export type Draft = { id:string; title:string; start:number; end:number; zone:string; revision:number; allDay:boolean };
+export type Draft = { id:string; title:string; start:number; end:number; zone:string; revision:number; allDay:boolean; hasLocalInput:boolean };
 type Payload = { summary:string; start:When; end:When };
 type ApiValue = Partial<RemoteEvent> & { nextPageToken?:string; items?:RemoteEvent[] };
 export type Request = (method:'GET'|'POST'|'PATCH',path:string,data?:object,etag?:string) =>
@@ -20,7 +20,9 @@ export function draftFor(item:ScheduleDoc):Draft|null {
   const tomorrow=new Date(start);
   tomorrow.setDate(tomorrow.getDate()+1);
   return {
-    id:item.id, title:item.title, start, allDay, revision:item.updatedAt.toMillis(),
+    // Inbox-created schedules have no input text. A backup can omit the
+    // source map, so absence from that map alone cannot establish origin.
+    id:item.id, title:item.title, start, allDay, hasLocalInput:!!item.sourceText?.trim(), revision:item.updatedAt.toMillis(),
     end:item.endAt?.toMillis() ?? (allDay ? tomorrow.getTime() : start+3600000),
     zone:item.anchorZone || Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
@@ -29,7 +31,7 @@ export function draftFor(item:ScheduleDoc):Draft|null {
 // A suggested local title may be the entire notification body. A failed source
 // lookup must never silently promote it to a Google event title.
 export function forSelection(draft:Draft,sources:Record<string,string>|null):Draft {
-  return !sources || Object.prototype.hasOwnProperty.call(sources,draft.id) ? {...draft,title:''} : draft;
+  return !draft.hasLocalInput || !sources || Object.prototype.hasOwnProperty.call(sources,draft.id) ? {...draft,title:''} : draft;
 }
 
 function civilDate(ms:number) {
