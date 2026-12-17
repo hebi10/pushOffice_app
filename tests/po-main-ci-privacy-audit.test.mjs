@@ -56,3 +56,14 @@ test('data safety audit records old console answers as historical and requires l
   assert.match(evidence, /기기 내 저장 자체는 Play의/);
   assert.match(evidence, /진단·기기 ID만 수집/);
 });
+
+test('Account deletion requests open a draft only after confirmation without inserting identity or tokens', () => {
+  const page = read('docs/privacy/index.html');
+  const panel = read('src/features/google/index.tsx');
+  const target = page.match(/id="account-deletion"[\s\S]*?href="(mailto:[^"]+)"/)?.[1];
+  assert.ok(target && panel.includes("Linking.openURL('" + target + "')"));
+  assert.equal(decodeURIComponent(target.split('?')[1]), 'subject=Push Office 앱 계정 삭제 요청');
+  assert.match(panel, /title="앱 계정 삭제 요청"[^>]*=>setPanel\('deleteRequest'\)/);
+  assert.match(panel, /onConfirm=[\s\S]*?account && panel==='deleteRequest'[^}]*?Linking\.openURL/);
+  assert.ok(panel.includes('메일 앱을 열 수 없어요'));
+});

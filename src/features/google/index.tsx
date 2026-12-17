@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AssistantButton, AssistantTextField } from '@/src/components/AssistantUI';
@@ -122,8 +122,9 @@ function SendPanel({subject,email,close}:{subject:string;email:string;close:()=>
 
 export function GoogleAccountPanel() {
   const {account,registry,busy,message}=useGoogleState();
-  const [panel,setPanel]=useState<'login'|'read'|'send'|'stop'|'disconnect'|'logout'|null>(null);
+  const [panel,setPanel]=useState<'login'|'read'|'send'|'stop'|'disconnect'|'deleteRequest'|'logout'|null>(null);
   const {colors}=useTheme();
+  const [mailUnavailable,setMailUnavailable]=useState(false);
   const connected=account?.connected;
   const details=registry.synced?'마지막 동기화 '+dayjs(registry.synced).format('M월 D일 HH:mm'):'동기화 기록 없음';
   const dialogs={
@@ -147,6 +148,11 @@ export function GoogleAccountPanel() {
       message:'Google에 부여한 캘린더 읽기와 전용 달력 쓰기 권한을 철회하고 대기 중인 전송을 중단합니다. 로그인과 기기 및 Google에 저장한 일정은 유지합니다.',
       confirmLabel:'연결 해제',cancelLabel:'취소',
     },
+    deleteRequest:{
+      title:'Push Office 계정 삭제 요청',
+      message:'로그인한 이메일로 운영자에게 삭제를 요청할 수 있어요. 본인 확인을 위해 비밀번호나 인증 코드를 보내지 마세요.\n\n메일 앱에서 직접 보내야 요청이 접수돼요. 요청만으로 Google 계정, Google에 보낸 일정이나 기기 기록이 삭제되지는 않아요.',
+      confirmLabel:'메일 작성',cancelLabel:'취소',
+    },
     logout:{
       title:'로그아웃할까요?',
       message:'이 기기에서 로그아웃하고 캘린더 조회와 전송을 중단합니다. Firebase 계정과 저장된 일정은 유지합니다. Google 권한도 철회하려면 먼저 캘린더 연결을 해제해 주세요.',
@@ -154,7 +160,7 @@ export function GoogleAccountPanel() {
     },
   };
   const dialog=panel && panel!=='send'?dialogs[panel]:null;
-  useEffect(()=>{setPanel(null);},[account?.uid,account?.subject]);
+  useEffect(()=>{setPanel(null);setMailUnavailable(false);},[account?.uid,account?.subject]);
   return <View style={{gap:uiSpacing.sm}}>
     <SettingsGroup icon="person-outline" title={account?.name || '이 기기에서 사용 중'} description={account?.email || '로그인하면 Google 캘린더를 연결할 수 있어요.'}>
       {!account?<SettingsActionRow icon="logo-google" title="Google로 로그인" description="처음이면 Firebase 앱 계정이 생성돼요." busy={busy} onPress={()=>setPanel('login')} />:<>
@@ -168,6 +174,8 @@ export function GoogleAccountPanel() {
           {account.writeAllowed?<SettingsActionRow icon="lock-closed-outline" title="이 기기에서 쓰기 중지"
             description="일정 읽기만 유지합니다." busy={busy} onPress={()=>setPanel('stop')} />:null}</>:null}
         <SettingsActionRow icon="log-out-outline" title="로그아웃" busy={busy} onPress={()=>setPanel('logout')} />
+        <SettingsActionRow icon="mail-outline" title="앱 계정 삭제 요청" busy={busy} onPress={()=>setPanel('deleteRequest')} />
+        {mailUnavailable && <SettingsNote>메일 앱을 열 수 없어요. asdlkj0104@gmail.com으로 계정 삭제 요청을 보내 주세요.</SettingsNote>}
       </>}
       {message?<SettingsNote><Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{message}</Text></SettingsNote>:null}
     </SettingsGroup>
@@ -175,7 +183,10 @@ export function GoogleAccountPanel() {
     {dialog?<AppDialog visible {...dialog} confirmDisabled={busy}
       onDismiss={()=>setPanel(null)} onConfirm={()=>{
         setPanel(null);
-        if (panel==='login') void login();
+        if (account && panel==='deleteRequest') {
+          setMailUnavailable(false);
+          void Linking.openURL('mailto:asdlkj0104@gmail.com?subject=Push%20Office%20%EC%95%B1%20%EA%B3%84%EC%A0%95%20%EC%82%AD%EC%A0%9C%20%EC%9A%94%EC%B2%AD').catch(()=>setMailUnavailable(true));
+        } else if (panel==='login') void login();
         else if (account && panel==='read') void connect(account.subject);
         else if (account && panel==='stop') void stopWriting(account.subject);
         else if (account && (panel==='logout' || panel==='disconnect')) void disconnect(account.subject,panel==='disconnect');
