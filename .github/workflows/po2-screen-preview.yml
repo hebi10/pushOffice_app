@@ -1,19 +1,23 @@
-name: Push Office PR 108 screen preview
+name: Push Office app picker screen preview
 
 on:
   pull_request:
     branches: [main]
-    types: [synchronize]
+    types: [opened, synchronize]
     paths:
       - '.github/workflows/po2-screen-preview.yml'
       - 'tools/ui/capture_po2_preview.py'
+      - 'src/features/inbox/InboxSettings.tsx'
+      - 'src/features/inbox/appSelection.ts'
+      - 'src/lib/theme.ts'
+      - 'src/components/settings/SettingsUI.tsx'
 
 permissions:
   contents: read
 
 jobs:
   preview:
-    if: github.repository == 'hebi10/pushOffice_app' && github.event.pull_request.number == 108 && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.repository == 'hebi10/pushOffice_app' && github.head_ref == 'codex/inbox-bulk-select-dark-switch' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -29,12 +33,12 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       # GitHub's PR path filter includes the entire PR on each push. Only start
-      # the emulator when this specific revision changes the preview tooling.
+      # the emulator when this revision changes the picker or preview tooling.
       - id: scope
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$PREVIEW_SHA"
-          changed=$(git diff --name-only HEAD^ HEAD -- .github/workflows/po2-screen-preview.yml tools/ui/capture_po2_preview.py)
+          changed=$(git diff --name-only HEAD^ HEAD -- .github/workflows/po2-screen-preview.yml tools/ui/capture_po2_preview.py src/features/inbox/{InboxSettings.tsx,appSelection.ts} src/lib/theme.ts src/components/settings/SettingsUI.tsx)
           if [[ -n "$changed" ]]; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-node@v4
         if: steps.scope.outputs.run == 'true'
@@ -87,7 +91,7 @@ jobs:
         if: always() && steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: PushOffice-PR108-preview-${{ github.event.pull_request.head.sha }}
+          name: PushOffice-picker-preview-${{ github.event.pull_request.head.sha }}
           path: po2-preview/
           if-no-files-found: warn
           retention-days: 7

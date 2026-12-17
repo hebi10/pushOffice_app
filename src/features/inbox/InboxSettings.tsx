@@ -1,11 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { PushOfficeNative } from '@/modules/push-office-native';
 import { AssistantButton, AssistantTextField, assistantStyles as s } from '@/src/components/AssistantUI';
 import { SettingsActionRow, SettingsChoiceRow, SettingsGroup, SettingsStatusRow, SettingsToggleRow } from '@/src/components/settings/SettingsUI';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { Inbox, type InboxApp, type InboxSettings as Settings } from './native';
-import { LoadState, Notice, Sheet } from './InboxUI';
+import { filterApps, updatePackages } from './appSelection';
+import { LoadState, Notice, Sheet, styles } from './InboxUI';
 import { useInbox } from './useInbox';
 
 type Panel = 'apps' | 'keywords' | 'days' | 'access' | 'consent' | 'disable';
@@ -13,6 +14,14 @@ const titles = {
   apps:'알림을 읽을 앱 선택', keywords:'제외 키워드 관리', days:'일반 알림 보관 기간',
   access:'알림 접근 권한', consent:'알림 수집 동의', disable:'알림 수집 끄기',
 };
+
+function SelectionAction({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) {
+  const { colors } = useTheme();
+  return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled}
+    onPress={onPress} style={({pressed})=>[styles.touch, {paddingHorizontal:8, opacity:pressed ? 0.7 : 1}]}>
+    <Text style={[s.subtitle, {fontWeight:'600', color:disabled ? colors.textSecondary : colors.brandAccent}]}>{label}</Text>
+  </Pressable>;
+}
 
 export function InboxSettings() {
   const { colors } = useTheme();
@@ -65,6 +74,17 @@ export function InboxSettings() {
     finally { lock.current=false; setBusy(false); }
   };
 
+  const visibleApps = panel==='apps' && apps ? filterApps(apps, query) : [];
+  const targets = visibleApps.map(app=>app.packageName);
+  const selected = new Set(draft?.packages);
+  const selectedHere = targets.filter(pkg=>selected.has(pkg)).length;
+  const filtering = panel==='apps' && !!query.trim();
+  const needsApp = panel==='apps' && draft?.enabled && !selected.size;
+  const selectPackages = (packages:string[], add:boolean) => {
+    if (lock.current) return;
+    setProblem('');
+    setDraft(previous=>previous && {...previous, packages:updatePackages(previous.packages, packages, add)});
+  };
   const settings=data?.settings;
   const active=!!settings?.enabled && !!data?.accessGranted;
   const count=settings?.packages.length ?? 0;
@@ -84,22 +104,38 @@ export function InboxSettings() {
       <SettingsActionRow icon="filter-outline" title={titles.keywords} status={settings.keywords.length+'개'} onPress={()=>show('keywords')} />
       <SettingsActionRow icon="time-outline" title={titles.days} status={settings.days+'일'} onPress={()=>show('days')} />
     </>}
-    {panel && draft && <Sheet title={titles[panel]} visible={!!data} busy={busy} onDismiss={()=>setPanel(null)}
+    {panel && draft && <Sheet title={filtering ? '' : titles[panel]} visible={!!data} busy={busy} onDismiss={()=>setPanel(null)}
+      search={panel==='apps' && <AssistantTextField label="앱 검색" hideLabel value={query} onChangeText={setQuery}
+        autoCapitalize="none" editable={!busy} placeholder="앱 이름 또는 패키지 검색" />}
       footer={<View style={{gap:8}}>
-        {!!problem && <Notice error>{problem}</Notice>}
-        <AssistantButton label={label} busy={busy} disabled={panel==='apps' && !apps}
+        {panel==='apps' && !!apps?.length && <View style={[styles.wrap, {justifyContent:'space-between'}]}>
+          <View>
+            <Text accessibilityLiveRegion="polite" style={[s.subtitle, {color:colors.text}]}>총 {selected.size}개 선택</Text>
+            {filtering && !!targets.length && <Text accessibilityLiveRegion="polite" style={[s.caption, {color:colors.textSecondary}]}>
+              검색 결과 {targets.length}개 중 {selectedHere}개 선택
+            </Text>}
+          </View>
+          <View style={styles.wrap}>
+            <SelectionAction label={filtering ? '결과 선택' : '전체 선택'} disabled={busy || selectedHere===targets.length}
+              onPress={()=>selectPackages(targets, true)} />
+            <SelectionAction label={filtering ? '결과 해제' : '전체 해제'} disabled={busy || !selectedHere}
+              onPress={()=>selectPackages(targets, false)} />
+          </View>
+        </View>}
+        {problem ? <Notice error>{problem}</Notice> : needsApp &&
+          <Notice>수집 중에는 앱을 한 개 이상 선택해 주세요.</Notice>}
+        <AssistantButton label={label} busy={busy} disabled={panel==='apps' && (!apps || needsApp)}
           variant={panel==='disable' || (panel==='days' && affected>0) ? 'destructive' : 'primary'}
           icon={panel==='access'?'open-outline':'checkmark'} onPress={()=>void save()} />
       </View>}>
       {panel==='apps' && <>
-        <AssistantTextField label="앱 검색" value={query} onChangeText={setQuery} placeholder="앱 이름 또는 패키지" />
-        <Notice>{draft.packages.length}개 선택됨. {active?'선택 변경은 다음 알림부터 적용돼요.':'저장한 뒤 알림 수집을 켜 주세요.'}</Notice>
+        {filtering && !!apps?.length && !targets.length && <Notice>검색 결과가 없어요.</Notice>}
+        {!filtering && <Notice>{active?'저장하면 다음 알림부터 적용돼요.':'저장한 뒤 알림 수집을 켜 주세요.'}</Notice>}
         {!apps && !problem && <Notice>앱을 불러오고 있어요.</Notice>}
         {apps && !apps.length && <Notice>선택할 수 있는 앱이 없어요.</Notice>}
-        {apps?.filter(app=>(app.name+' '+app.packageName).toLowerCase().includes(query.trim().toLowerCase()))
-          .map(({name,packageName})=><SettingsToggleRow key={packageName} icon="apps-outline"
-            title={name} description={packageName} disabled={busy} value={draft.packages.includes(packageName)}
-            onValueChange={add=>setDraft({...draft, packages:add ? [...draft.packages,packageName] : draft.packages.filter(pkg=>pkg!==packageName)})} />)}
+        {visibleApps.map(({name,packageName})=><SettingsToggleRow key={packageName} icon="apps-outline"
+          title={name} description={packageName} disabled={busy} value={selected.has(packageName)}
+          onValueChange={add=>selectPackages([packageName], add)} />)}
       </>}
       {panel==='days' && <>
         {([7,14,30] as const).map(days=><SettingsChoiceRow icon="time-outline" key={days}

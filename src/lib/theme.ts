@@ -13,6 +13,9 @@ export interface AppColors {
   textTertiary: string;
   primary: string;
   onPrimary: string;
+  switchOff: string;
+  switchOn: string;
+  switchThumb: string;
   brandAccent: string;
   primaryLight: string;
   inputBackground: string;
@@ -42,6 +45,9 @@ export const lightColors: AppColors = {
   textTertiary: '#656C74',
   primary: '#23262B',
   onPrimary: '#FFFFFF',
+  switchOff: '#5D6269',
+  switchOn: '#23262B',
+  switchThumb: '#FFFFFF',
   brandAccent: '#2563EB',
   primaryLight: '#ECEEF1',
   inputBackground: '#ECEEF1',
@@ -70,6 +76,9 @@ export const darkColors: AppColors = {
   textTertiary: '#A1A7AF',
   primary: '#E7E9EC',
   onPrimary: '#111315',
+  switchOff: '#777F88',
+  switchOn: '#397FC7',
+  switchThumb: '#FFFFFF',
   brandAccent: '#93C5FD',
   primaryLight: '#292D31',
   inputBackground: '#292D31',

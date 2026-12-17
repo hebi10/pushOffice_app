@@ -92,6 +92,7 @@ export function AssistantButton({
 
 export function AssistantTextField({
   label,
+  hideLabel = false,
   value,
   onChangeText,
   placeholder,
@@ -103,6 +104,7 @@ export function AssistantTextField({
   editable = true,
 }: {
   label: string;
+  hideLabel?: boolean;
   value: string;
   onChangeText: NonNullable<TextInputProps['onChangeText']>;
   placeholder?: string;
@@ -116,7 +118,7 @@ export function AssistantTextField({
   const { colors } = useTheme();
   return (
     <View style={styles.fieldGroup}>
-      <Text style={[assistantStyles.caption, { color: colors.textSecondary }]}>{label}</Text>
+      {!hideLabel && <Text style={[assistantStyles.caption, { color: colors.textSecondary }]}>{label}</Text>}
       <TextInput
         accessibilityLabel={label}
         value={value}
@@ -171,8 +173,8 @@ export function SettingRow({
         disabled={disabled}
         value={value}
         onValueChange={onValueChange}
-        trackColor={{ false: colors.textSecondary, true: colors.primary }}
-        thumbColor={value ? colors.onPrimary : colors.surface}
+        trackColor={{ false: colors.switchOff, true: colors.switchOn }}
+        thumbColor={colors.switchThumb}
       />
     </View>
   );
