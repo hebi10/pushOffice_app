@@ -12,7 +12,7 @@ import type { ScheduleDoc } from '@/src/types';
 import { useSchedules } from '../schedules';
 import { Inbox } from '../inbox/native';
 import { draftFor, forSelection, type Draft } from './calendar';
-import { connect, disconnect, login, send, sync, useGoogleState } from './session';
+import { connect, disconnect, login, send, stopWriting, sync, useGoogleState } from './session';
 
 export { isGoogleEvent, useGoogleCalendar } from './session';
 
@@ -37,7 +37,8 @@ function describe(item:Draft) {
 
 function SendPanel({subject,email,close}:{subject:string;email:string;close:()=>void}) {
   const {colors}=useTheme();
-  const {registry,message,busy}=useGoogleState();
+  const {account,registry,message,busy}=useGoogleState();
+  const [askWrite,setAskWrite]=useState(false);
   const schedules=useSchedules();
   const [chosen,setChosen]=useState<Map<string,Draft>>(new Map());
   const [preview,setPreview]=useState(false);
@@ -66,10 +67,12 @@ function SendPanel({subject,email,close}:{subject:string;email:string;close:()=>
   const selected=Array.from(chosen.values());
   const needsTitle=selected.some(d=>!d.title.trim());
   const replacement=registry.missing?registry.calendar:undefined;
-  function confirm(){
+  function confirm(accepted=false){
     if (needsTitle || !selected.length || busy) return;
     if(!preview) {setPreview(true);return;}
-    void send(subject,selected,replacement).then(ok=>{
+    if (!accepted && !account?.writeAllowed) {setAskWrite(true);return;}
+    setAskWrite(false);
+    void send(subject,selected,replacement,accepted).then(ok=>{
       if (ok) close();
       else {setChosen(new Map());setPreview(false);}
     });
@@ -106,47 +109,77 @@ function SendPanel({subject,email,close}:{subject:string;email:string;close:()=>
         })}
         {needsTitle?<Text accessibilityLiveRegion="polite" style={[uiTypography.body,{color:colors.text}]}>알림에서 만든 일정이나 출처를 확인할 수 없는 일정은 전송할 제목을 직접 입력해 주세요.</Text>:null}
         <AssistantButton icon="cloud-upload-outline" busy={busy} disabled={!chosen.size || needsTitle}
-          label={preview && replacement?'새 달력에 '+chosen.size+'건 등록':String(chosen.size)+(preview?'건 Google에 보내기':'건 미리보기')} onPress={confirm} />
+          label={preview && replacement?'새 달력에 '+chosen.size+'건 등록':String(chosen.size)+(preview?'건 Google에 보내기':'건 미리보기')} onPress={()=>confirm()} />
         <AssistantButton icon="arrow-back-outline" disabled={busy} label={preview?'다시 선택':'기기에만 유지'} secondary onPress={()=>preview?setPreview(false):close()} />
       </ScrollView>
+      <AppDialog visible={askWrite} title="전용 달력에 쓰기를 허용할까요?"
+        message={email+' 계정에 Push Office 전용 달력을 만들고 그 안의 일정을 관리할 권한을 요청합니다. 기본 달력은 변경하지 않아요.\n\n동의하면 확인한 '+selected.length+'건의 제목, 날짜와 시간, 중복 방지용 ID를 Google에 보내 등록하거나 수정합니다. 이후에도 직접 선택하고 확인한 일정만 보내요. 거절해도 일정 읽기는 유지됩니다.'}
+        confirmLabel="허용하고 보내기" cancelLabel="읽기만 유지" confirmDisabled={busy}
+        onConfirm={()=>confirm(true)} onDismiss={()=>setAskWrite(false)} />
     </SafeAreaView>
   </Modal>;
 }
 
 export function GoogleAccountPanel() {
   const {account,registry,busy,message}=useGoogleState();
-  const [panel,setPanel]=useState<'send'|'choice'|'disconnect'|'logout'|null>(null);
+  const [panel,setPanel]=useState<'login'|'read'|'send'|'stop'|'disconnect'|'logout'|null>(null);
   const {colors}=useTheme();
   const connected=account?.connected;
   const details=registry.synced?'마지막 동기화 '+dayjs(registry.synced).format('M월 D일 HH:mm'):'동기화 기록 없음';
-  const prompt=panel==='choice';
-  const logout=panel==='logout';
+  const dialogs={
+    login:{
+      title:'Google로 로그인할까요?',
+      message:'선택한 Google 계정의 이름, 이메일, 계정 식별자로 Firebase에 로그인합니다. 처음이면 앱 계정이 만들어집니다. 캘린더 접근은 별도로 선택할 수 있어요. 로그인하지 않아도 기기 일정과 메모를 사용할 수 있어요.',
+      confirmLabel:'동의하고 로그인',cancelLabel:'기기에서만 사용',
+    },
+    read:{
+      title:'Google 일정 읽기를 허용할까요?',
+      message:account?.email+' 계정의 캘린더 일정을 볼 권한을 요청합니다. 기본 달력과 기존 Push Office 전용 달력의 제목과 날짜·시간을 불러와 기기 일정과 함께 표시해요. 달력을 열거나 동기화할 때 조회합니다. 기기 일정 전송은 따로 허용해야 해요.',
+      confirmLabel:'읽기 허용',cancelLabel:'나중에',
+    },
+    stop:{
+      title:'이 기기에서 쓰기를 중지할까요?',
+      message:'쓰기 동의와 전송 대기 목록만 지웁니다. 다음 전송 전에 다시 동의를 받아요. 일정 읽기는 유지됩니다. Google에 부여한 권한까지 철회하려면 Google 일정 읽기를 꺼 주세요.',
+      confirmLabel:'쓰기 중지',cancelLabel:'취소',
+    },
+    disconnect:{
+      title:'캘린더 연결을 해제할까요?',
+      message:'Google에 부여한 캘린더 읽기와 전용 달력 쓰기 권한을 철회하고 대기 중인 전송을 중단합니다. 로그인과 기기 및 Google에 저장한 일정은 유지합니다.',
+      confirmLabel:'연결 해제',cancelLabel:'취소',
+    },
+    logout:{
+      title:'로그아웃할까요?',
+      message:'이 기기에서 로그아웃하고 캘린더 조회와 전송을 중단합니다. Firebase 계정과 저장된 일정은 유지합니다. Google 권한도 철회하려면 먼저 캘린더 연결을 해제해 주세요.',
+      confirmLabel:'로그아웃',cancelLabel:'취소',
+    },
+  };
+  const dialog=panel && panel!=='send'?dialogs[panel]:null;
+  useEffect(()=>{setPanel(null);},[account?.uid,account?.subject]);
   return <View style={{gap:uiSpacing.sm}}>
     <SettingsGroup icon="person-outline" title={account?.name || '이 기기에서 사용 중'} description={account?.email || '로그인하면 Google 캘린더를 연결할 수 있어요.'}>
-      {!account?<SettingsActionRow icon="logo-google" title="Google로 로그인" description="Firebase 인증으로 로그인합니다. 처음이면 앱 계정이 생성돼요." busy={busy} onPress={()=>void login()} />:<>
-        <SettingsToggleRow icon="calendar-outline" title="Google 캘린더 연동"
-          description={connected?details:'기본 달력 조회와 Push Office 전용 달력에 선택한 일정만 저장'}
-          value={!!connected} disabled={busy} onValueChange={enabled=>{
-            if (!enabled) setPanel('disconnect');
-            else void connect(account.subject).then(ok=>{if(ok)setPanel('choice');});
-          }} />
+      {!account?<SettingsActionRow icon="logo-google" title="Google로 로그인" description="처음이면 Firebase 앱 계정이 생성돼요." busy={busy} onPress={()=>setPanel('login')} />:<>
+        <SettingsToggleRow icon="calendar-outline" title="Google 일정 읽기"
+          description={connected?details:'Google 일정을 달력에 함께 표시합니다.'}
+          value={!!connected} disabled={busy} onValueChange={enabled=>setPanel(enabled?'read':'disconnect')} />
         {connected?<><SettingsActionRow icon="sync-outline" title="수동 동기화" description="Google 일정을 다시 불러옵니다." busy={busy} onPress={()=>void sync(account.subject)} />
           <SettingsActionRow icon="cloud-upload-outline" title="선택한 일정 보내기" busy={busy}
-            description={registry.pending.length?'전송 대기 '+registry.pending.length+'건 · 다시 선택해 확인하세요.':'새 일정이나 변경한 일정을 직접 선택하세요.'}
-            onPress={()=>setPanel('send')} /></>:null}
+            description={!account.writeAllowed?'현재 읽기 전용입니다. 처음 보낼 때 쓰기 권한을 요청해요.':registry.pending.length?'전송 대기 '+registry.pending.length+'건 · 다시 선택해 확인하세요.':'새 일정이나 변경한 일정을 직접 선택하세요.'}
+            onPress={()=>setPanel('send')} />
+          {account.writeAllowed?<SettingsActionRow icon="lock-closed-outline" title="이 기기에서 쓰기 중지"
+            description="일정 읽기만 유지합니다." busy={busy} onPress={()=>setPanel('stop')} />:null}</>:null}
         <SettingsActionRow icon="log-out-outline" title="로그아웃" busy={busy} onPress={()=>setPanel('logout')} />
       </>}
       {message?<SettingsNote><Text accessibilityLiveRegion="polite" style={{color:colors.text}}>{message}</Text></SettingsNote>:null}
     </SettingsGroup>
     {account&&panel==='send'&&connected?<SendPanel subject={account.subject} email={account.email} close={()=>setPanel(null)}/>:null}
-    <AppDialog visible={!!account && !!panel && panel!=='send'} title={prompt?'기기 일정을 Google에 보낼까요?':logout?'로그아웃할까요?':'캘린더 연결을 해제할까요?'}
-      message={prompt?'기본적으로 모든 일정은 기기에만 남습니다. 전송할 일정과 제목을 직접 확인할 수 있습니다.':
-        (logout?'이 기기에서 로그아웃합니다. Firebase 계정은 유지됩니다.':'Google에 부여한 접근 권한을 해제합니다.')+' 대기 중인 전송은 중단하고 기기와 Google에 저장한 일정은 유지합니다.'}
-      confirmLabel={prompt?'선택한 일정 보내기':logout?'로그아웃':'연결 해제'} cancelLabel={prompt?'기기에만 유지':'취소'}
+    {dialog?<AppDialog visible {...dialog} confirmDisabled={busy}
       onDismiss={()=>setPanel(null)} onConfirm={()=>{
-        if (prompt) setPanel('send');
-        else if(account){setPanel(null);void disconnect(account.subject,!logout);}
-      }} />
+        setPanel(null);
+        if (panel==='login') void login();
+        else if (account && panel==='read') void connect(account.subject);
+        else if (account && panel==='stop') void stopWriting(account.subject);
+        else if (account && (panel==='logout' || panel==='disconnect')) void disconnect(account.subject,panel==='disconnect');
+      }} />:null}
   </View>;
 }
 

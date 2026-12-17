@@ -17,7 +17,7 @@ Expo Go에는 앱 전용 네이티브 모듈이 없습니다. Android developmen
 
 [Android release bundle](https://github.com/hebi10/pushOffice_app/actions/workflows/android-release.yml)의 **Run workflow**로 빌드합니다. EAS 서비스와 Expo 로그인 없이, 저장소의 Expo CLI로 Android 프로젝트를 생성하고 Gradle을 실행합니다. 기존 업로드 키가 없으면 결과는 명시적인 미서명 AAB이며 Play 업로드용으로 사용할 수 없습니다. 서명 키 설정과 인증서 검증 방법은 [CI 안내](tools/ci/README.md)에 있습니다.
 
-GitHub 빌드는 `.env`를 읽지 않습니다. 저장소 변수로 Firebase 공개 앱 설정과 Google 웹 클라이언트 ID를 전달합니다. 값이 없으면 로컬 모드로 사용할 수 있습니다. 외부 기능을 활성화할 때는 실제 서버 처리와 Play 데이터 보안 답변을 다시 확인해야 합니다.
+GitHub 빌드는 `.env`를 읽지 않습니다. Firebase 웹 API 키는 Actions Secret으로, 나머지 Firebase 공개 앱 설정과 Google 웹 클라이언트 ID는 저장소 변수로 전달합니다. PR은 키 없이 로컬 모드로 검사하며 서명 빌드는 설정 누락 시 중단합니다. [로그인과 캘린더 동의 단계](docs/google-calendar.md)를 확인하세요. 외부 기능을 활성화할 때는 실제 서버 처리와 Play 데이터 보안 답변을 다시 확인해야 합니다.
 
 [개인정보처리방침](https://hebi10.github.io/pushOffice_app/privacy/) · 지원: [asdlkj0104@gmail.com](mailto:asdlkj0104@gmail.com). 앱 설정에서도 방침과 지원 문의를 열 수 있습니다.
 

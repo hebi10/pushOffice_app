@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut } from 'firebase/auth';
 import { getSignInAuth, isFirebaseConfigured } from '@/src/lib/firebase';
-import { profileFor } from './identity';
+import { consentRecord, profileFor, restoreConsent, writePrompt } from './identity';
 import * as Crypto from 'expo-crypto';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
@@ -15,7 +15,8 @@ import { CalendarError, draftFor, eventTimes, readCalendars, payloadFor, saveEve
 type Profile = NonNullable<ReturnType<typeof profileFor>>;
 interface Bridge {
   googleCredential(clientId:string):Promise<string>;
-  authorize(subject:string,email:string,interactive:boolean):Promise<boolean>;
+  authorizeCalendar(subject:string,email:string,access:'read'|'write',interactive:boolean):Promise<boolean>;
+  endWrite(subject:string):Promise<boolean>;
   disconnect(email:string,revoke:boolean):Promise<boolean>;
   request(subject:string,method:string,path:string,json:string,etag:string):Promise<{status:number;body:string}>;
 }
@@ -27,7 +28,7 @@ const keyFor=(profile:Profile)=>'google.calendar.v2.'+profile.uid+'.'+profile.su
 const digest=(text:string)=>Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,text);
 type Link={ local:string; remote:string; etag:string; revision:number };
 type Registry={ calendar?:string; missing?:boolean; links:Link[]; pending:string[]; synced?:number };
-type Account=Profile & { connected:boolean };
+type Account=Profile & { connected:boolean; writeAllowed:boolean };
 type Snapshot={
   account:Account|null; registry:Registry; busy:boolean; message:string|null;
   rows:{ calendar:string; event:RemoteEvent }[];
@@ -52,7 +53,7 @@ async function readRegistry(account:Account):Promise<Registry>{
 }
 // This flag only records consent. A local object never establishes a login.
 async function saveConsent(account:Account) {
-  await AsyncStorage.setItem(SESSION_KEY,JSON.stringify({uid:account.uid,subject:account.subject,connected:account.connected}));
+  await AsyncStorage.setItem(SESSION_KEY,JSON.stringify(consentRecord(account)));
 }
 let watching=false;
 let signingOut=false;
@@ -77,7 +78,7 @@ async function restore(){
   await auth.authStateReady();
   const profile=profileFor(auth.currentUser);
   if (!profile || profile.uid!==consent.uid || profile.subject!==consent.subject) return;
-  const account={...profile,connected:consent.connected===true};
+  const account={...profile,...restoreConsent(profile,consent)};
   const registry=await readRegistry(account);
   if (auth.currentUser?.uid!==account.uid) return;
   publish({account,registry});
@@ -118,7 +119,8 @@ function run(action:()=>Promise<void>):Promise<boolean>{
 }
 function requireAccount(subject:string,connected=true) {
   const a=state.account;
-  if (!a || getSignInAuth().currentUser?.uid!==a.uid || a.subject!==subject || (connected && !a.connected))
+  const identity=profileFor(getSignInAuth().currentUser);
+  if (!a || identity?.uid!==a.uid || identity.subject!==subject || a.subject!==subject || (connected && !a.connected))
     throw new CalendarError('마이에서 연결할 Google 계정을 확인해 주세요.');
   return a;
 }
@@ -128,11 +130,17 @@ async function persist(account:Account,registry:Registry) {
   requireAccount(account.subject);
   publish({registry});
 }
-function transport(account:Account):Request {
+function transport(account:Account,write=false):Request {
   return async (method,path,data,etag)=>{
-    requireAccount(account.subject);
+    const current=requireAccount(account.subject);
+    if (current.uid!==account.uid || (write && !current.writeAllowed) || (!write && method!=='GET'))
+      throw new CalendarError('계정과 캘린더 권한을 다시 확인해 주세요.');
     const {status,body}=await api!.request(account.subject,method,path,data?JSON.stringify(data):'',etag??'');
     requireAccount(account.subject);
+    if (write && (status===401 || status===403)) {
+      await setWriteAccess(account,false);
+      throw new CalendarError('쓰기 권한을 확인하지 못해 전송을 중단했어요. 일정을 다시 선택해 권한을 확인해 주세요.');
+    }
     if (status===401) {
       await disableAccess(account);
       throw new CalendarError('Google 연결이 만료됐어요. 마이에서 캘린더를 다시 연결해 주세요.');
@@ -142,18 +150,32 @@ function transport(account:Account):Request {
   };
 }
 async function disableAccess(account:Account){
-  const disconnected={...account,connected:false};
+  const disconnected={...account,connected:false,writeAllowed:false};
   publish({account:disconnected,rows:[]});
   await saveConsent(disconnected);
 }
-async function authorize(account:Account,interactive:boolean){
-  const allowed=await api!.authorize(account.subject,account.email,interactive);
+async function authorizeRead(account:Account,interactive:boolean){
+  const allowed=await api!.authorizeCalendar(account.subject,account.email,'read',interactive);
   requireAccount(account.subject,false);
   if (!allowed) {
     await disableAccess(account);
     throw new CalendarError('캘린더 권한을 허용하지 않았거나 만료됐어요. 기기 일정은 그대로 사용할 수 있어요.');
   }
 }
+async function setWriteAccess(account:Account,writeAllowed:boolean){
+  const next={...requireAccount(account.subject),writeAllowed};
+  if (!writeAllowed) publish({account:next});
+  await saveConsent(next);
+  requireAccount(account.subject);
+  publish({account:next});
+  return next;
+}
+export const stopWriting=(subject:string)=>run(async()=>{
+  const account=requireAccount(subject);
+  await setWriteAccess(account,false);
+  await api!.endWrite(subject);
+  await persist(account,{...state.registry,pending:[]});
+});
 export const login=()=>run(async()=>{
   if (state.account) return;
   if (!clientId || !isFirebaseConfigured) throw new CalendarError('이 설치본에는 Firebase 로그인 설정이 없습니다. 기기 일정은 계속 사용할 수 있어요.');
@@ -164,7 +186,7 @@ export const login=()=>run(async()=>{
   try {
     const profile=profileFor(user);
     if (!profile || auth.currentUser?.uid!==profile.uid) throw new CalendarError('Google 계정을 확인할 수 없습니다.');
-    const account={...profile,connected:false};
+    const account={...profile,connected:false,writeAllowed:false};
     const registry=await readRegistry(account);
     await saveConsent(account);
     if (auth.currentUser?.uid!==profile.uid) throw new CalendarError('Firebase 로그인 상태가 변경됐어요.');
@@ -184,8 +206,8 @@ async function readMonth(account:Account,selected:string) {
 }
 export const connect=(subject:string)=>run(async()=>{
   const account=requireAccount(subject,false);
-  await authorize(account,true);
-  const connected={...account,connected:true};
+  await authorizeRead(account,true);
+  const connected={...account,connected:true,writeAllowed:false};
   await saveConsent(connected);
   requireAccount(subject,false);
   publish({account:connected});
@@ -194,13 +216,14 @@ export const connect=(subject:string)=>run(async()=>{
 
 export const sync=(subject:string,interactive=true)=>run(async()=>{
   const account=requireAccount(subject);
-  await authorize(account,interactive);
+  await authorizeRead(account,interactive);
   await readMonth(account,currentDate || dayjs().format('YYYY-MM-DD'));
 });
 
 export const disconnect=(subject:string,revoke:boolean)=>run(async()=>{
   const account=requireAccount(subject,false);
-  const local=revoke?{...account,connected:false}:null;
+  const registry={...state.registry,pending:[],synced:undefined};
+  const local=revoke?{...account,connected:false,writeAllowed:false}:null;
   if (local) await saveConsent(local);
   else {
     signingOut=true;
@@ -209,7 +232,6 @@ export const disconnect=(subject:string,revoke:boolean)=>run(async()=>{
     publish({account:null,rows:[],registry:empty()});
     await AsyncStorage.removeItem(SESSION_KEY);
   }
-  const registry={...state.registry,pending:[],synced:undefined};
   publish({account:local,rows:[],registry:local?registry:empty()});
   await AsyncStorage.setItem(keyFor(account),JSON.stringify(registry));
   try {
@@ -221,22 +243,43 @@ export const disconnect=(subject:string,revoke:boolean)=>run(async()=>{
   }
 });
 
-export const send=(subject:string,drafts:Draft[],replaceCalendar?:string)=>run(async()=>{
+export const send=(subject:string,drafts:Draft[],replaceCalendar?:string,confirmedWrite=false)=>run(async()=>{
   const account=requireAccount(subject);
+  const prompt=writePrompt(account,confirmedWrite);
+  if (prompt==='blocked') throw new CalendarError('전용 달력 쓰기에 동의한 후 보낼 수 있어요.');
   const batch=drafts.map(d=>({draft:d,data:payloadFor(d)}));
   if (!batch.length) return;
-  const pending=Array.from(new Set([...state.registry.pending,...drafts.map(d=>d.id)]));
-  await persist(account,{...state.registry,pending});
-  await authorize(account,true);
-  const request=transport(account);
-  let calendar=state.registry.calendar;
+  await authorizeRead(account,false);
+  const calendar=state.registry.calendar;
   if (replaceCalendar!==undefined || state.registry.missing) {
     if (!calendar || !state.registry.missing || replaceCalendar!==calendar)
       throw new CalendarError('전송할 달력이 변경됐어요. 다시 선택해 주세요.');
     await readMonth(account,currentDate || dayjs().format('YYYY-MM-DD'));
     if (!state.registry.missing) throw new CalendarError('기존 달력을 다시 찾았어요. 보낼 일정을 다시 확인해 주세요.');
   }
-  if (!calendar || replaceCalendar!==undefined) {
+  try {
+    const allowed=await api!.authorizeCalendar(subject,account.email,'write',prompt==='interactive');
+    requireAccount(subject);
+    if (!allowed) {
+      await setWriteAccess(account,false);
+      throw new CalendarError('쓰기를 허용하지 않아 전송하지 않았어요. 일정 읽기는 계속 사용할 수 있어요.');
+    }
+    const writer=await setWriteAccess(account,true);
+    await writeSelected(writer,batch,replaceCalendar!==undefined);
+  } finally {
+    await api!.endWrite(subject);
+  }
+  await authorizeRead(requireAccount(subject),false);
+  await readMonth(requireAccount(subject),currentDate || dayjs().format('YYYY-MM-DD'));
+  if (!state.registry.missing) publish({message:'Google 캘린더에 '+batch.length+'건을 반영했어요.'});
+});
+
+async function writeSelected(account:Account,batch:{draft:Draft;data:ReturnType<typeof payloadFor>}[],replace:boolean) {
+  const pending=Array.from(new Set([...state.registry.pending,...batch.map(({draft})=>draft.id)]));
+  await persist(account,{...state.registry,pending});
+  const request=transport(account,true);
+  let calendar=state.registry.calendar;
+  if (!calendar || replace) {
     const result=await request('POST','/calendars?fields=id',{summary:'Push Office'});
     calendar=result.value?.id;
     if (!calendar) throw new CalendarError('Google 전용 달력을 만들지 못했어요. 다시 확인해 주세요.');
@@ -247,15 +290,13 @@ export const send=(subject:string,drafts:Draft[],replaceCalendar?:string)=>run(a
     if (!item || !draftFor(item) || item.updatedAt.toMillis()!==draft.revision)
       throw new CalendarError('기기 일정이 변경되었습니다. 목록을 다시 열어 확인해 주세요.');
     const previous=state.registry.links.find(link=>link.local===draft.id);
-    const remote=previous?.remote ?? await digest(JSON.stringify([subject,calendar,draft.id]));
+    const remote=previous?.remote ?? await digest(JSON.stringify([account.subject,calendar,draft.id]));
     const etag=await saveEvent(request,calendar,remote,data,previous?.etag);
     const links=state.registry.links.filter(link=>link.local!==draft.id);
     links.push({local:draft.id,remote,etag,revision:draft.revision});
     await persist(account,{...state.registry,links,pending:state.registry.pending.filter(id=>id!==draft.id)});
   }
-  await readMonth(account,currentDate || dayjs().format('YYYY-MM-DD'));
-  if (!state.registry.missing) publish({message:'Google 캘린더에 '+batch.length+'건을 반영했어요.'});
-});
+}
 
 type Row=ScheduleDoc & { googleReadOnly:true };
 export function isGoogleEvent(item:ScheduleDoc) { return (item as Partial<Row>).googleReadOnly===true; }
