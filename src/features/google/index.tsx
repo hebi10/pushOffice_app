@@ -123,7 +123,7 @@ export function GoogleAccountPanel() {
   const logout=panel==='logout';
   return <View style={{gap:uiSpacing.sm}}>
     <SettingsGroup icon="person-outline" title={account?.name || '이 기기에서 사용 중'} description={account?.email || '로그인하면 Google 캘린더를 연결할 수 있어요.'}>
-      {!account?<SettingsActionRow icon="logo-google" title="Google로 로그인" busy={busy} onPress={()=>void login()} />:<>
+      {!account?<SettingsActionRow icon="logo-google" title="Google로 로그인" description="Firebase 인증으로 로그인합니다. 처음이면 앱 계정이 생성돼요." busy={busy} onPress={()=>void login()} />:<>
         <SettingsToggleRow icon="calendar-outline" title="Google 캘린더 연동"
           description={connected?details:'기본 달력 조회와 Push Office 전용 달력에 선택한 일정만 저장'}
           value={!!connected} disabled={busy} onValueChange={enabled=>{
@@ -141,7 +141,7 @@ export function GoogleAccountPanel() {
     {account&&panel==='send'&&connected?<SendPanel subject={account.subject} email={account.email} close={()=>setPanel(null)}/>:null}
     <AppDialog visible={!!account && !!panel && panel!=='send'} title={prompt?'기기 일정을 Google에 보낼까요?':logout?'로그아웃할까요?':'캘린더 연결을 해제할까요?'}
       message={prompt?'기본적으로 모든 일정은 기기에만 남습니다. 전송할 일정과 제목을 직접 확인할 수 있습니다.':
-        (logout?'이 기기에서 계정 정보를 지웁니다.':'Google에 부여한 접근 권한을 해제합니다.')+' 대기 중인 전송은 중단하고 기기와 Google에 저장한 일정은 유지합니다.'}
+        (logout?'이 기기에서 로그아웃합니다. Firebase 계정은 유지됩니다.':'Google에 부여한 접근 권한을 해제합니다.')+' 대기 중인 전송은 중단하고 기기와 Google에 저장한 일정은 유지합니다.'}
       confirmLabel={prompt?'선택한 일정 보내기':logout?'로그아웃':'연결 해제'} cancelLabel={prompt?'기기에만 유지':'취소'}
       onDismiss={()=>setPanel(null)} onConfirm={()=>{
         if (prompt) setPanel('send');

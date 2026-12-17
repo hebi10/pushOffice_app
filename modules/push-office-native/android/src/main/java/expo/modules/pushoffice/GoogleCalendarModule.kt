@@ -33,8 +33,8 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 
-/** Only the account profile and selected Calendar fields cross the Expo bridge.
- * Tokens remain in memory. The app has no remote sign-in/session backend. */
+/** The one-time Google ID credential goes to Firebase Auth in JS.
+ * Calendar access tokens stay in native memory. */
 class GoogleCalendarModule : Module() {
   private val scopes = listOf("openid", "https://www.googleapis.com/auth/calendar.events.readonly",
     "https://www.googleapis.com/auth/calendar.app.created").map { Scope(it) }
@@ -55,7 +55,7 @@ class GoogleCalendarModule : Module() {
       resolution?.cancel()
       session = null
     }
-    AsyncFunction("login") Coroutine { clientId: String ->
+    AsyncFunction("googleCredential") Coroutine { clientId: String ->
       safe {
         val host = activity
         val nonce = UUID.randomUUID().toString()
@@ -67,7 +67,7 @@ class GoogleCalendarModule : Module() {
         val credential = response.credential as CustomCredential
         require(credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
         val google = GoogleIdTokenCredential.createFrom(credential.data)
-        // Local display identity only. Recheck the subject with Google on every access grant.
+        // Bind the response to this request. Firebase Auth verifies the ID token.
         val payload = Base64.decode(google.idToken.split('.')[1], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val claims = JSONObject(String(payload, Charsets.UTF_8))
         require(claims.getString("nonce") == nonce && claims.getLong("exp") > System.currentTimeMillis() / 1000)
@@ -75,8 +75,7 @@ class GoogleCalendarModule : Module() {
         require(claims.getString("aud") == clientId && claims.getBoolean("email_verified"))
         require(claims.getString("email").equals(google.id, ignoreCase = true))
         session = null
-        mapOf("subject" to claims.getString("sub"), "email" to google.id,
-          "name" to (google.displayName ?: google.id))
+        google.idToken
       }
     }
     AsyncFunction("authorize") Coroutine { subject: String, email: String, interactive: Boolean ->

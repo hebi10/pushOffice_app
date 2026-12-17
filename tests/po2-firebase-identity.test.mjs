@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { profileFor } from '../src/features/google/identity.ts';
+
+const read = p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const provider={providerId:'google.com',uid:'google-42',email:'person@example.test',displayName:'테스트'};
+const user={uid:'firebase-1',isAnonymous:false,emailVerified:true,providerData:[provider]};
+
+test('PO2 obtains the OpenID subject from Firebase’s Google provider only',()=>{
+  const other={...provider,uid:'other',providerId:'password'};
+  const profile=profileFor({...user,providerData:[other,provider]});
+  assert.deepEqual(profile,{uid:'firebase-1',subject:'google-42',email:provider.email,name:'테스트'});
+  assert.equal(profileFor({...user,providerData:[other]}),null);
+});
+
+test('PO2 never treats anonymous, signed-out or unverified Firebase users as Google accounts',()=>{
+  for(const candidate of [null,{...user,isAnonymous:true},{...user,emailVerified:false},
+    {...user,providerData:[{...provider,uid:''}]},{...user,providerData:[{...provider,email:null}]}]){
+    assert.equal(profileFor(candidate),null);
+  }
+});
+
+test('PO2 account restoration is gated on Firebase and does not replace legacy recovery',()=>{
+  const service=read('src/features/google/session.ts');
+  const lib=read('src/lib/firebase.ts');
+  const legacy=read('src/features/storage/legacyRecovery.ts');
+  assert.ok(lib.includes("app.name === '[DEFAULT]'"));
+  assert.ok(lib.includes("const name = 'push-office-sign-in'"));
+  assert.ok(lib.includes('initializeApp(config, name)'));
+  assert.ok(legacy.includes('getFirebaseAuth()'));
+  assert.ok(!legacy.includes('getSignInAuth'));
+  assert.ok(service.includes('signInWithCredential(auth,GoogleAuthProvider.credential(idToken))'));
+  assert.ok(service.includes('profileFor(auth.currentUser)'));
+  assert.ok(service.includes('profile.uid!==consent.uid'));
+  assert.ok(service.includes('await signOut(getSignInAuth())'));
+  assert.doesNotMatch(service,/signInAnonymously|linkWithCredential|getFirebaseDb|PROFILE_KEY|JSON.stringify\(account\)/);
+  for (const workflow of ['android-release','ui-screenshots','ui-validation']) {
+    const source=read('.github/workflows/'+workflow+'.yml');
+    for (const name of ['API_KEY','AUTH_DOMAIN','APP_ID','PROJECT_ID']) {
+      assert.ok(source.includes('vars.EXPO_PUBLIC_FIREBASE_'+name));
+    }
+  }
+});

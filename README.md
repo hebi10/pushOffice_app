@@ -17,7 +17,7 @@ Expo Go에는 앱 전용 네이티브 모듈이 없습니다. Android developmen
 
 [Android release bundle](https://github.com/hebi10/pushOffice_app/actions/workflows/android-release.yml)의 **Run workflow**로 빌드합니다. EAS 서비스와 Expo 로그인 없이, 저장소의 Expo CLI로 Android 프로젝트를 생성하고 Gradle을 실행합니다. 기존 업로드 키가 없으면 결과는 명시적인 미서명 AAB이며 Play 업로드용으로 사용할 수 없습니다. 서명 키 설정과 인증서 검증 방법은 [CI 안내](tools/ci/README.md)에 있습니다.
 
-현재 GitHub 빌드는 `.env`를 읽지 않으며 외부 브리핑·Firebase 환경값을 주입하지 않습니다. 외부 기능을 활성화할 때는 실제 서버 처리와 Play 데이터 보안 답변을 다시 확인해야 합니다.
+GitHub 빌드는 `.env`를 읽지 않습니다. 저장소 변수로 Firebase 공개 앱 설정과 Google 웹 클라이언트 ID를 전달합니다. 값이 없으면 로컬 모드로 사용할 수 있습니다. 외부 기능을 활성화할 때는 실제 서버 처리와 Play 데이터 보안 답변을 다시 확인해야 합니다.
 
 [개인정보처리방침](https://hebi10.github.io/pushOffice_app/privacy/) · 지원: [asdlkj0104@gmail.com](mailto:asdlkj0104@gmail.com). 앱 설정에서도 방침과 지원 문의를 열 수 있습니다.
 
@@ -56,7 +56,7 @@ Android 공유 메뉴에서 일반 텍스트를 Push Office 일정 입력으로 
 
 알림과 공유 텍스트는 기기에서 규칙으로 처리합니다. 이전 AI 관리와 외부 브리핑 화면은 제공하지 않습니다. 과거 모델 검사 워크플로 두 개에만 디버그 전용 의존성을 남겨 두었습니다.
 
-마이에서 로그인한 뒤 캘린더 권한을 허용하면 기본 달력을 읽고, 직접 확인한 일정만 Push Office 전용 달력에 보냅니다. [설정 및 검증 가이드](docs/google-calendar.md)를 참고하세요. 화면 캡처 전용 예시는 앱 데이터에 쓰지 않습니다.
+마이에서 Firebase Authentication으로 Google 로그인한 뒤 캘린더 권한을 허용하면 기본 달력을 읽고, 직접 확인한 일정만 Push Office 전용 달력에 보냅니다. [설정 및 검증 가이드](docs/google-calendar.md)를 참고하세요. 화면 캡처 전용 예시는 앱 데이터에 쓰지 않습니다.
 
 ## 확인
 

@@ -1,4 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut } from 'firebase/auth';
+import { getSignInAuth, isFirebaseConfigured } from '@/src/lib/firebase';
+import { profileFor } from './identity';
 import * as Crypto from 'expo-crypto';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
@@ -9,9 +12,9 @@ import type { ScheduleDoc } from '@/src/types';
 import { getSchedule, useSchedules } from '../schedules';
 import { CalendarError, draftFor, eventTimes, readCalendars, payloadFor, saveEvent, type Draft, type Request, type RemoteEvent } from './calendar';
 
-type Profile = { email:string; name:string; subject:string };
+type Profile = NonNullable<ReturnType<typeof profileFor>>;
 interface Bridge {
-  login(clientId:string):Promise<Profile>;
+  googleCredential(clientId:string):Promise<string>;
   authorize(subject:string,email:string,interactive:boolean):Promise<boolean>;
   disconnect(email:string,revoke:boolean):Promise<boolean>;
   request(subject:string,method:string,path:string,json:string,etag:string):Promise<{status:number;body:string}>;
@@ -19,8 +22,8 @@ interface Bridge {
 
 const api=requireOptionalNativeModule<Bridge>('PushOfficeGoogleCalendar');
 const clientId=process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim();
-const PROFILE_KEY='google.profile.v1';
-const keyFor=(profile:Profile)=>'google.calendar.v1.'+profile.subject;
+const SESSION_KEY='firebase.calendar-consent.v1';
+const keyFor=(profile:Profile)=>'google.calendar.v2.'+profile.uid+'.'+profile.subject;
 const digest=(text:string)=>Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,text);
 type Link={ local:string; remote:string; etag:string; revision:number };
 type Registry={ calendar?:string; missing?:boolean; links:Link[]; pending:string[]; synced?:number };
@@ -47,11 +50,38 @@ async function readRegistry(account:Account):Promise<Registry>{
   if (!Array.isArray(parsed.links) || !Array.isArray(parsed.pending)) throw new CalendarError('이 기기의 연동 정보를 확인할 수 없습니다.');
   return parsed;
 }
+// This flag only records consent. A local object never establishes a login.
+async function saveConsent(account:Account) {
+  await AsyncStorage.setItem(SESSION_KEY,JSON.stringify({uid:account.uid,subject:account.subject,connected:account.connected}));
+}
+let watching=false;
+let signingOut=false;
+function watchIdentity(){
+  if (watching) return;
+  watching=true;
+  onAuthStateChanged(getSignInAuth(),user=>{
+    const current=state.account;
+    const identity=profileFor(user);
+    if (current && (current.uid!==identity?.uid || current.subject!==identity?.subject)) {
+      publish({account:null,rows:[],registry:empty(),message:null});
+      if (!signingOut) void api?.disconnect(current.email,false).catch(()=>{});
+    }
+  });
+}
 async function restore(){
-  const raw=await AsyncStorage.getItem(PROFILE_KEY);
+  if (!clientId || !api || !isFirebaseConfigured) return;
+  const raw=await AsyncStorage.getItem(SESSION_KEY);
   if (!raw) return;
-  const account:Account=JSON.parse(raw);
-  if (clientId && api && account?.subject && account.email) publish({account,registry:await readRegistry(account)});
+  const consent=JSON.parse(raw);
+  const auth=getSignInAuth();
+  await auth.authStateReady();
+  const profile=profileFor(auth.currentUser);
+  if (!profile || profile.uid!==consent.uid || profile.subject!==consent.subject) return;
+  const account={...profile,connected:consent.connected===true};
+  const registry=await readRegistry(account);
+  if (auth.currentUser?.uid!==account.uid) return;
+  publish({account,registry});
+  watchIdentity();
 }
 
 export function useGoogleState() {
@@ -88,18 +118,21 @@ function run(action:()=>Promise<void>):Promise<boolean>{
 }
 function requireAccount(subject:string,connected=true) {
   const a=state.account;
-  if (!a || a.subject!==subject || (connected && !a.connected))
+  if (!a || getSignInAuth().currentUser?.uid!==a.uid || a.subject!==subject || (connected && !a.connected))
     throw new CalendarError('마이에서 연결할 Google 계정을 확인해 주세요.');
   return a;
 }
 async function persist(account:Account,registry:Registry) {
+  requireAccount(account.subject);
   await AsyncStorage.setItem(keyFor(account),JSON.stringify(registry));
+  requireAccount(account.subject);
   publish({registry});
 }
 function transport(account:Account):Request {
   return async (method,path,data,etag)=>{
     requireAccount(account.subject);
     const {status,body}=await api!.request(account.subject,method,path,data?JSON.stringify(data):'',etag??'');
+    requireAccount(account.subject);
     if (status===401) {
       await disableAccess(account);
       throw new CalendarError('Google 연결이 만료됐어요. 마이에서 캘린더를 다시 연결해 주세요.');
@@ -111,21 +144,36 @@ function transport(account:Account):Request {
 async function disableAccess(account:Account){
   const disconnected={...account,connected:false};
   publish({account:disconnected,rows:[]});
-  await AsyncStorage.setItem(PROFILE_KEY,JSON.stringify(disconnected));
+  await saveConsent(disconnected);
 }
 async function authorize(account:Account,interactive:boolean){
-  if (!await api!.authorize(account.subject,account.email,interactive)) {
+  const allowed=await api!.authorize(account.subject,account.email,interactive);
+  requireAccount(account.subject,false);
+  if (!allowed) {
     await disableAccess(account);
     throw new CalendarError('캘린더 권한을 허용하지 않았거나 만료됐어요. 기기 일정은 그대로 사용할 수 있어요.');
   }
 }
 export const login=()=>run(async()=>{
   if (state.account) return;
-  if (!clientId) throw new CalendarError('이 설치본에는 Google 로그인 설정이 없습니다. 기기 일정은 계속 사용할 수 있어요.');
-  const account={...await api!.login(clientId),connected:false};
-  const registry=await readRegistry(account);
-  await AsyncStorage.setItem(PROFILE_KEY,JSON.stringify(account));
-  publish({account,registry,rows:[]});
+  if (!clientId || !isFirebaseConfigured) throw new CalendarError('이 설치본에는 Firebase 로그인 설정이 없습니다. 기기 일정은 계속 사용할 수 있어요.');
+  const auth=getSignInAuth();
+  await auth.authStateReady();
+  const idToken=await api!.googleCredential(clientId);
+  const {user}=await signInWithCredential(auth,GoogleAuthProvider.credential(idToken));
+  try {
+    const profile=profileFor(user);
+    if (!profile || auth.currentUser?.uid!==profile.uid) throw new CalendarError('Google 계정을 확인할 수 없습니다.');
+    const account={...profile,connected:false};
+    const registry=await readRegistry(account);
+    await saveConsent(account);
+    if (auth.currentUser?.uid!==profile.uid) throw new CalendarError('Firebase 로그인 상태가 변경됐어요.');
+    publish({account,registry,rows:[]});
+    watchIdentity();
+  } catch (error) {
+    await signOut(auth);
+    throw error;
+  }
 });
 
 async function readMonth(account:Account,selected:string) {
@@ -138,7 +186,8 @@ export const connect=(subject:string)=>run(async()=>{
   const account=requireAccount(subject,false);
   await authorize(account,true);
   const connected={...account,connected:true};
-  await AsyncStorage.setItem(PROFILE_KEY,JSON.stringify(connected));
+  await saveConsent(connected);
+  requireAccount(subject,false);
   publish({account:connected});
   await readMonth(connected,currentDate || dayjs().format('YYYY-MM-DD'));
 });
@@ -152,8 +201,14 @@ export const sync=(subject:string,interactive=true)=>run(async()=>{
 export const disconnect=(subject:string,revoke:boolean)=>run(async()=>{
   const account=requireAccount(subject,false);
   const local=revoke?{...account,connected:false}:null;
-  if (local) await AsyncStorage.setItem(PROFILE_KEY,JSON.stringify(local));
-  else await AsyncStorage.removeItem(PROFILE_KEY);
+  if (local) await saveConsent(local);
+  else {
+    signingOut=true;
+    try { await signOut(getSignInAuth()); }
+    finally { signingOut=false; }
+    publish({account:null,rows:[],registry:empty()});
+    await AsyncStorage.removeItem(SESSION_KEY);
+  }
   const registry={...state.registry,pending:[],synced:undefined};
   publish({account:local,rows:[],registry:local?registry:empty()});
   await AsyncStorage.setItem(keyFor(account),JSON.stringify(registry));
