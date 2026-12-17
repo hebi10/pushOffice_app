@@ -201,30 +201,113 @@ def type_field(label: str, value: str, scroll: bool = False) -> None:
     time.sleep(2)
 
 
+def require_screen(label: str) -> None:
+    if find(label) is None:
+        raise RuntimeError(f"Missing expected screen content: {label}")
+
+
+def back() -> None:
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(2)
+
+
+def return_from_native_save() -> None:
+    if find("기기 알림이 꺼져 있어요"):
+        tap("나중에")
+    require_screen("일정 빠르게 추가")
+
+
+def reveal_month_summary() -> None:
+    # In a six-row month the selected-day toolbar may be below the fold.
+    adb("shell", "input", "swipe", "360", "1210", "360", "900", "550")
+    time.sleep(2)
+
+
+def open_fixture_detail(fixture_day: date) -> None:
+    # Home contains the inbox. Resolve the saved appointment from the dated agenda.
+    tap_exact("오늘")
+    tap_exact("주간 일정")
+    current_day = date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").decode().strip())
+    shift = week_shift(current_day, fixture_day)
+    if abs(shift) > 1:
+        raise RuntimeError("Unexpected date drift for the disposable tomorrow fixture")
+    if shift:
+        tap_exact("다음 주" if shift > 0 else "이전 주")
+    tap_exact(day_label(fixture_day, 1))
+    tap_exact(agenda_jump_label(fixture_day))
+    tap("UITest", bottom=True, scroll=True)
+    require_screen("일정 제목 수정")
+
+
 adb("shell", "wm", "size", "720x1600")
 adb("shell", "wm", "density", "280")
 adb("shell", "monkey", "-p", APP, "1")
 time.sleep(22)
-screenshot("01-home", "home screen")
-tap("일정", bottom=True)
+require_screen("알림 접근이 꺼져 있어요")
+screenshot("01-home", "home screen without notification access")
+# Exercise the isolated in-memory examples without granting access or saving records.
+tap("예시로 체험", scroll=True)
+require_screen("예시 알림 5건 정리")
+require_screen("주간 미팅")
+screenshot("19b-inbox-preview", "QA only: five example notifications")
+tap_exact("예시 알림 5건 정리")
+require_screen("예시 · 알림 정리 미리보기")
+require_screen("3건 저장 · 1건 무시")
+screenshot("19c-inbox-review", "QA only: rule-based review with an incomplete schedule")
+tap_exact("항공편 탑승 수속 유형 변경")
+require_screen("예시 · 정리 유형과 내용")
+require_screen("시간 (24시간제)")
+screenshot("19d-inbox-time", "QA only: schedule requiring a time")
+back()
+require_screen("예시 · 알림 정리 미리보기")
+back()
+tap_exact("예시 메모 편집")
+require_screen("예시 · 메모 편집")
+screenshot("19e-memo-editor", "QA only: example memo editor")
+back()
+tap_exact("체험 종료")
+require_screen("일정 빠르게 추가")
+tap("앱 구분", bottom=True)
+require_screen("보관 중인 알림이 없어요.")
+screenshot("01a-inbox-apps", "app groups without collected notifications")
+tap("저장된 메모")
+require_screen("홈에서 메모로 저장한 내용")
+screenshot("01b-memos", "saved memos without records")
+tap("앱별 알림")
+tap("마이", bottom=True)
+require_screen("Google로 로그인")
+require_screen("등록 일정")
+screenshot("01c-my", "account and usage while signed out")
+tap("달력", bottom=True)
+require_screen("월간 일정")
 screenshot("02-calendar", "monthly calendar")
 tap("설정", bottom=True)
-screenshot("03-settings", "basic settings")
-tap("아침 브리핑 알림 시간")
+require_screen("화면 및 접근성")
+require_screen("알림 수집 및 필터")
+screenshot("03-settings", "appearance and notification collection")
+tap("제외 키워드 관리", scroll=True)
+require_screen("한 줄에 하나씩 또는 쉼표로 구분")
+screenshot("04a-settings-keywords", "excluded keyword editor")
+back()
+tap("일반 알림 보관 기간", scroll=True)
+require_screen("30일")
+screenshot("04-settings-retention", "notification retention controls")
+back()
+tap("아침 안내 시간", scroll=True)
+if not find("안내 시간 저장"):
+    adb("shell", "input", "swipe", "360", "1200", "360", "580", "420")
+    time.sleep(2)
+require_screen("안내 시간 저장")
 screenshot("03c-settings-time-expanded", "compact settings time editor")
-tap("브리핑 시간 저장", scroll=True)
-if find("브리핑 시간을 저장했습니다.") is None:
+tap("안내 시간 저장", scroll=True)
+if find("안내 시간을 저장했습니다.") is None:
     raise RuntimeError("Inline settings save feedback was not shown")
 screenshot("03d-settings-save-notice", "inline feedback after saving settings")
-tap("고급 설정")
-screenshot("04-settings-advanced", "advanced settings")
-tap("외부 정보 상세 설정", scroll=True)
-screenshot("04a-settings-external-fields", "advanced settings with external fields expanded")
-tap("외부 정보 상세 설정", scroll=True)
 adb("shell", "input", "swipe", "360", "380", "360", "1400", "500")
 adb("shell", "input", "swipe", "360", "380", "360", "1400", "500")
-tap("기본 설정")
-screenshot("03a-settings-basic-return", "basic settings after switching sections")
+time.sleep(2)
+require_screen("화면 및 접근성")
+screenshot("03a-settings-basic-return", "appearance after returning from notification controls")
 tap("홈", bottom=True)
 tap("일정 빠르게 추가")
 screenshot("05-quick-entry", "native quick-entry bottom sheet")
@@ -281,11 +364,12 @@ try:
     screenshot("07c-native-confirmation-populated", "real filled schedule with localized datetime summary and footer action")
     tap("일정 저장", scroll=True)
     time.sleep(10)
-    screenshot("10-home-with-fixture", "next appointment created on isolated emulator")
-    tap("일정", bottom=True)
+    return_from_native_save()
+    screenshot("10-home-with-fixture", "inbox after creating an isolated appointment")
+    tap("달력", bottom=True)
+    require_screen("월간 일정")
     screenshot("02a-calendar-with-schedule", "monthly calendar with real isolated appointment dot")
-    tap("홈", bottom=True)
-    tap("UITest", scroll=True)
+    open_fixture_detail(date.fromisoformat(tomorrow))
     screenshot("11-schedule-detail", "React Native schedule detail screen")
     tap("일정 날짜 선택", scroll=True)
     screenshot("12-schedule-date-modal", "branded calendar date picker")
@@ -325,28 +409,32 @@ time.sleep(12)
 if find("일정 빠르게 추가") is None:
     raise RuntimeError("Home tab was not restored before dark-mode capture")
 tap("설정", bottom=True)
-tap("고급 설정")
 tap("어두운 테마", scroll=True)
 time.sleep(6)
-screenshot("04b-settings-advanced-dark", "advanced settings with explicit dark app theme")
+tap("알림 접근 권한", scroll=True)
+require_screen("시스템 설정 열기")
+screenshot("04b-settings-collection-dark", "notification access explanation with dark app theme")
+back()
 adb("shell", "input", "swipe", "360", "380", "360", "1400", "500")
 adb("shell", "input", "swipe", "360", "380", "360", "1400", "500")
-tap("기본 설정")
+time.sleep(2)
+require_screen("화면 및 접근성")
 screenshot("03b-settings-basic-dark", "basic settings with explicit dark app theme")
 tap("홈", bottom=True)
 screenshot("10-home-dark", "home with explicit dark app theme")
 assert_dark_surface("10-home-dark", 4, 400)
-tap("일정", bottom=True)
+tap("달력", bottom=True)
+require_screen("월간 일정")
 screenshot("02b-calendar-dark", "monthly calendar with explicit dark app theme")
-tap("홈", bottom=True)
 try:
-    tap("UITest", scroll=True)
+    open_fixture_detail(date.fromisoformat(tomorrow))
     screenshot("11a-schedule-detail-dark", "schedule detail with explicit dark app theme")
     assert_dark_surface("11a-schedule-detail-dark", 4, 400)
     adb("shell", "input", "keyevent", "4")
     time.sleep(3)
-except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as exc:
     WARNINGS.append(f"Dark schedule detail capture: {exc}")
+tap("홈", bottom=True)
 tap("일정 빠르게 추가")
 screenshot("11-quick-entry-dark", "branded native chooser with explicit dark app theme")
 assert_dark_surface("11-quick-entry-dark", 100, 1000)
@@ -383,25 +471,10 @@ try:
     adb("shell", "am", "force-stop", APP)
     adb("shell", "monkey", "-p", APP, "1")
     time.sleep(10)
-    tap("일정", bottom=True)
+    tap("달력", bottom=True)
     screenshot("02c-calendar-compact", "monthly calendar on compact portrait screen")
     try:
-        # Resolve the actual fixture day using the new weekly accessibility controls.
-        # This avoids old pixel coordinates and ambiguous adjacent-month day numbers.
-        fixture_day = date.fromisoformat(tomorrow)
-        tap_exact("오늘")
-        tap_exact("주간 일정")
-        current_day = date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").decode().strip())
-        shift = week_shift(current_day, fixture_day)
-        if abs(shift) > 1:
-            raise RuntimeError("Unexpected date drift for the disposable tomorrow fixture")
-        if shift:
-            tap_exact("다음 주" if shift > 0 else "이전 주")
-        tap_exact(day_label(fixture_day, 1))
-        tap_exact(agenda_jump_label(fixture_day))
-        tap("UITest")
-        if find("일정 제목 수정") is None:
-            raise RuntimeError("Compact fixture action did not open the actual schedule detail")
+        open_fixture_detail(date.fromisoformat(tomorrow))
         screenshot("17a-schedule-detail-compact", "schedule detail on compact portrait screen")
         adb("shell", "input", "keyevent", "4")
         time.sleep(3)
@@ -437,8 +510,7 @@ except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired, 
 finally:
     adb("shell", "wm", "size", "720x1600")
 
-# Preserved screens are hidden from the tab bar, but must remain deep-linkable.
-# Verify the actual screens on Android rather than assuming routes from code.
+# Old deep links must redirect to their corresponding five-tab destinations.
 def capture_preserved_route(page: str, expected_label: str, screenshot_name: str) -> None:
     adb("shell", "am", "force-stop", APP)
     urls = [
@@ -452,25 +524,16 @@ def capture_preserved_route(page: str, expected_label: str, screenshot_name: str
                 "-d", url, "-p", APP, timeout=60)
             time.sleep(7)
             if find(expected_label):
-                screenshot(screenshot_name, f"preserved {page} route opened by deep link")
+                screenshot(screenshot_name, f"legacy {page} deep link redirected to {expected_label}")
                 return
         except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             continue
     raise RuntimeError(f"Preserved route {page} could not be opened on Android")
 
 
-capture_preserved_route("briefing", "데일리 다이제스트", "18-legacy-briefing")
-capture_preserved_route("chatHistory", "채팅 내역", "19-legacy-chat-history")
-capture_preserved_route("ai-models", "기기 AI 모델 비교", "19a-ai-model-manager")
-# Verify the lower part of the real scrollable model catalogue, not only the first fold.
-for _ in range(4):
-    if find("Gemma 4 E2B"):
-        break
-    adb("shell", "input", "swipe", "360", "1330", "360", "360", "420")
-    time.sleep(1)
-if find("Gemma 4 E2B") is None:
-    raise RuntimeError("The fifth AI model was not reachable in the Android model manager")
-screenshot("19b-ai-model-manager-lower", "scroll-accessible fifth AI model with install/source actions")
+capture_preserved_route("briefing", "월간 일정", "18-legacy-briefing")
+capture_preserved_route("chatHistory", "앱별 알림", "19-legacy-chat-history")
+capture_preserved_route("ai-models", "화면 및 접근성", "19a-settings-redirect")
 
 
 # Final QA matrix: system font enlargement and a tablet-class portrait viewport.
@@ -536,7 +599,7 @@ try:
     if not find("일정 빠르게 추가"):
         raise RuntimeError("Large-font home is missing its quick-add action")
     screenshot("20a-large-font-home", "130% font scale: home")
-    tap("일정", bottom=True)
+    tap("달력", bottom=True)
     screenshot("20b-large-font-calendar", "130% font scale: calendar")
     tap("설정", bottom=True)
     screenshot("20c-large-font-settings", "130% font scale: settings")
@@ -563,7 +626,7 @@ try:
     if not find("일정 빠르게 추가"):
         raise RuntimeError("Tablet-size home is missing its quick-add action")
     screenshot("21a-tablet-home", "1440x2160 tablet-class viewport: home")
-    tap("일정", bottom=True)
+    tap("달력", bottom=True)
     screenshot("21b-tablet-calendar", "1440x2160 tablet-class viewport: calendar")
     tap("주간 일정")
     if find("이전 주") is None or find("다음 주") is None:
@@ -606,7 +669,7 @@ finally:
             "Physical fold hinge and density changes; same-density emulator resizing is checked separately",
             "Launcher widget placement, resize and click on third-party launchers",
             "Microphone-based speech recognition (emulator uses -noaudio)",
-            "Gemini Nano inference on supported real hardware",
+            "Google Calendar authorization on a real account",
             "Play Store install/update on a tester account",
             "Korean date/time picker preserves the configured recurrence anchor timezone",
         ],
@@ -614,7 +677,7 @@ finally:
     encoding="utf-8",
 )
 
-# A disposable three-event home fixture gives design reviewers a populated baseline.
+# Compare one and three real appointments in both week and month mode.
 # Run after all previous emulator scenarios; clear only this isolated test installation.
 try:
     adb("shell", "pm", "clear", APP)
@@ -639,23 +702,29 @@ try:
         type_field("시간 (HH:mm)", fixture.strftime("%H:%M"), scroll=True)
         tap("일정 저장", scroll=True)
         time.sleep(4)
+        return_from_native_save()
         if sample == 1:
-            if find("TodayQA1") is None:
-                raise RuntimeError("Populated home did not show its first appointment")
-            screenshot("22a-home-today-one", "home with one real local appointment today")
-            tap("일정", bottom=True)
-            for _ in range(4):
-                if find("일정 1건") is not None:
-                    break
-                time.sleep(2)
+            tap("달력", bottom=True)
             if find("일정 1건") is None:
-                raise RuntimeError("Calendar selected day does not show one real event")
+                reveal_month_summary()
+            require_screen("일정 1건")
             screenshot("23a-calendar-today-one", "selected today's calendar with one actual local event")
+            if find("주간 일정") is None:
+                adb("shell", "input", "swipe", "360", "380", "360", "1400", "500")
+                time.sleep(2)
+            tap_exact("주간 일정")
+            tap_exact(day_label(device_clock.date(), 1))
+            require_screen("TodayQA1")
+            screenshot("22a-calendar-week-one", "week with one real local appointment today")
             tap("홈", bottom=True)
-    if find("3건") is None:
-        raise RuntimeError("Populated home did not show three appointments today")
-    screenshot("22b-home-today-three", "home with three real local appointments today")
-    tap("일정", bottom=True)
+    tap("달력", bottom=True)
+    tap_exact("주간 일정")
+    tap_exact(day_label(device_clock.date(), 3))
+    require_screen("TodayQA1")
+    screenshot("22b-calendar-week-three", "week with three real local appointments today")
+    tap_exact("월간 일정")
+    if find("선택 날짜 일정 목록으로 이동") is None:
+        reveal_month_summary()
     for _ in range(4):
         if find("일정 3건") is not None:
             break
@@ -669,7 +738,7 @@ try:
         raise RuntimeError("Selected-day agenda jump did not expose the first actual schedule")
     screenshot("23c-calendar-today-three-list", "three-item calendar agenda after the selected-day jump")
 except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as exc:
-    WARNINGS.append(f"Populated home fixture: {exc}")
+    WARNINGS.append(f"Populated calendar fixture: {exc}")
 
 
 (OUT / "capture-manifest.json").write_text(

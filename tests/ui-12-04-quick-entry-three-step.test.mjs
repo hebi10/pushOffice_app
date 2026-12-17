@@ -66,10 +66,10 @@ test('UI-12-04 marks invalid dates and keeps the original explicit save and erro
   }
 });
 
-test('UI-12-04 leaves recording, on-device AI and the existing Android capture suite unchanged', () => {
+test('UI-12-04 leaves explicit recording and the existing Android capture suite unchanged', () => {
   const editor = section('private fun editor(', 'private fun preview(');
   assert.match(editor, /sectionLabel\("음성 입력"/);
-  assert.match(editor, /sectionLabel\("기기 AI"/);
+  assert.doesNotMatch(editor, /sectionLabel\("기기 AI"/);
   assert.match(editor, /optionalTools.visibility=if\(voice\) View.VISIBLE else View.GONE/);
   assert.match(editor, /if\(voice\) status.text="음성 입력 시작을 누르면 기기 내 한국어 인식을 확인합니다."/);
   assert.match(source, /if\(checkSelfPermission\(Manifest.permission.RECORD_AUDIO\)!=PackageManager.PERMISSION_GRANTED\)/);

@@ -17,7 +17,7 @@ export function AppBrandHeader() {
         accessible={false}
       />
       <Text style={[styles.brandText, { color: colors.text }]} numberOfLines={1}>
-        PushOffice
+        Push Office
       </Text>
     </View>
   );
@@ -29,12 +29,12 @@ export function NotificationSettingsAction() {
   return (
     <TouchableOpacity
       accessibilityRole="button"
-      accessibilityLabel="알림 설정으로 이동"
+      accessibilityLabel="설정으로 이동"
       onPress={() => router.navigate('/(tabs)/settings')}
       activeOpacity={0.8}
       style={styles.action}
     >
-      <Ionicons name="notifications-outline" size={22} color={colors.textSecondary} />
+      <Ionicons name="options-outline" size={22} color={colors.textSecondary} />
     </TouchableOpacity>
   );
 }

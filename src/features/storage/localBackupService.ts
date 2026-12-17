@@ -1,3 +1,4 @@
+import { Inbox } from '../inbox/native';
 import * as Crypto from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { PushOfficeNative, isPushOfficeNativeAvailable } from '../../../modules/push-office-native';
@@ -31,7 +32,7 @@ export async function getLastLocalBackup(): Promise<BackupHistory | null> {
   return readBackupHistory(await AsyncStorage.getItem(HISTORY_KEY));
 }
 
-export async function exportLocalBackup(password?: string, schedulesOnly = false) {
+export async function exportLocalBackup(password?: string, schedulesOnly = false, includeMemos = false) {
   requireAndroidBackup();
   const mode: BackupMode = password === undefined ? 'plain' : 'encrypted';
   if (password !== undefined) validateBackupPassword(password);
@@ -40,7 +41,13 @@ export async function exportLocalBackup(password?: string, schedulesOnly = false
     ...store.getState().settings,
     ...await localGetSettings(),
   }));
-  const plain = await createLocalBackup(schedules, settings, checksum);
+  const snapshot = includeMemos && !schedulesOnly ? await Inbox.snapshot() : null;
+  const extras = snapshot ? {
+    memos: snapshot.memos,
+    sources: Object.fromEntries(schedules.filter(item => Object.hasOwn(snapshot.sources, item.id))
+      .map(item => [item.id, snapshot.sources[item.id]])),
+  } : undefined;
+  const plain = await createLocalBackup(schedules, settings, checksum, new Date(), extras);
   const text = password === undefined ? plain : await PushOfficeNative.encryptLocalBackup(plain, password);
   const saved = await PushOfficeNative.createLocalBackupDocument(text);
   const history = await recordSuccessfulBackup(saved, mode,
@@ -72,13 +79,13 @@ export async function unlockLocalBackup(text: string, password: string): Promise
 
 export async function restoreLocalBackup(
   preview: LocalBackupPreview,
-  selection: { schedules: boolean; settings: boolean; mergeExclusions?: boolean },
+  selection: { schedules: boolean; settings: boolean; memos?: boolean; mergeExclusions?: boolean },
 ): Promise<{ imported: number; skipped: number; alarmsReady: boolean; widgetsReady: boolean; merged: number; settingsRestored: boolean }> {
   requireAndroidBackup();
   if (selection.schedules && preview.changes.length && !selection.mergeExclusions) {
     throw new Error('반복 일정의 제외 회차 적용 여부를 먼저 확인해 주세요.');
   }
-  if (!selection.schedules && !selection.settings) {
+  if (!selection.schedules && !selection.settings && !selection.memos) {
     throw new Error('복원할 항목을 선택해 주세요.');
   }
 
@@ -87,16 +94,19 @@ export async function restoreLocalBackup(
     let alarmsReady = true;
     let widgetsReady = true;
     let merged = 0;
-    if (selection.schedules) {
-      const incoming = preview.payload.schedules;
+    if (selection.schedules || selection.memos) {
+      const incoming = selection.schedules ? preview.payload.schedules : [];
       const plan = planBackupMerge(await PushOfficeNative.getSchedules(), incoming);
-      if (plan.newCount !== preview.newCount || JSON.stringify(plan.changes) !== JSON.stringify(preview.changes)) {
+      if (selection.schedules && (plan.newCount !== preview.newCount || JSON.stringify(plan.changes) !== JSON.stringify(preview.changes))) {
         throw new Error('일정이 변경되었습니다. 백업 파일을 다시 선택해 주세요.');
       }
       if (plan.changes.length && !selection.mergeExclusions) {
         throw new Error('반복 일정의 제외 회차 적용 여부를 먼저 확인해 주세요.');
       }
-      const result = await PushOfficeNative.importBackupSchedules(incoming, plan.changes.map(({id,version}) => ({id,version})));
+      const result = await PushOfficeNative.importBackupSchedules(incoming,
+        plan.changes.map(({id,version}) => ({id,version})),
+        selection.memos ? preview.payload.memos ?? [] : [],
+        selection.schedules && selection.memos ? preview.payload.sources ?? {} : {});
       imported = result.imported;
       alarmsReady = result.alarmsReady;
       widgetsReady = result.widgetsReady;

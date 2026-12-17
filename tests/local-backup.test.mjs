@@ -68,7 +68,7 @@ test('foreign app, unsupported version and mismatched checksums are rejected', a
   await assert.rejects(parseLocalBackup(JSON.stringify(foreign), sha256), /파일 형식이나 버전/);
 
   const newer = structuredClone(original);
-  newer.payload.version = 2;
+  newer.payload.version = 3;
   newer.sha256 = await digest(newer.payload);
   await assert.rejects(parseLocalBackup(JSON.stringify(newer), sha256), /파일 형식이나 버전/);
 
@@ -131,7 +131,7 @@ test('native restore uses SQLite transaction, preserves existing IDs and avoids 
   const store = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ScheduleStore.kt');
   const module = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/PushOfficeNativeModule.kt');
   const documents = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/LocalBackupDocuments.kt');
-  const ui = read('app/(tabs)/settings.tsx');
+  const ui = read('app/(tabs)/my.tsx');
   assert.match(store, /fun importBackupRecords/);
   assert.match(store, /db\.beginTransaction\(\)/);
   assert.match(store, /if \(get\(record\.id\) == null\)/);
@@ -168,4 +168,22 @@ test('blank legacy region does not block export, settings can be excluded explic
   const file = await createLocalBackup([appointment],null,sha256);
   assert.equal((await parseLocalBackup(file,sha256)).settings,null);
   assert.ok(!file.includes('005930'));
+});
+
+test('confirmed memos and sources require opt-in, survive a round trip, and reject malformed data', async () => {
+  const memo = {id:'80bbab89-97b3-4f4a-b650-f957908ff555', title:'공유 자료', body:'첨부 확인',
+    sourceApp:'메신저', packageName:'test.chat', createdAt:now.getTime(), updatedAt:now.getTime(), scheduleId:null};
+  const extra = {memos:[{...memo, accessToken:'omit-me'}], sources:{[appointment.id]:'메신저'}, items:['raw-only']};
+  const text = await createLocalBackup([appointment], settings, sha256, now, extra);
+  assert.doesNotMatch(text,/omit-me|raw-only/);
+  const parsed = await parseLocalBackup(text,sha256);
+  assert.equal(parsed.version,2);
+  assert.deepEqual(parsed.memos,[memo]);
+  assert.equal(parsed.sources[appointment.id],'메신저');
+  const legacy = await createLocalBackup([appointment],settings,sha256,now);
+  assert.equal(JSON.parse(legacy).payload.version,1);
+  assert.equal(JSON.parse(legacy).payload.memos,undefined);
+  for (const memos of [[memo,memo],[{...memo,body:''}],[{...memo,updatedAt:-1}]]) {
+    await assert.rejects(createLocalBackup([],settings,sha256,now,{memos,sources:{}}), /메모/);
+  }
 });

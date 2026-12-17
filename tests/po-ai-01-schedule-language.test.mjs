@@ -17,7 +17,7 @@ test('PO-AI-01 shares production grammar, fails closed and retains explicit revi
   assert.match(parser, /ScheduleLanguage\.resolveTime\(time\)/);
   assert.match(policy, /ScheduleLanguage\.isChange\(combined\)/);
   assert.match(policy, /ScheduleParser\.parse\(source, now\)/);
-  assert.match(entry, /basic\.error!=null \|\| basic\.start==null/);
+  assert.doesNotMatch(entry, /AiModelRunner|NanoClient/);
   assert.match(entry, /parsed\.error != null && ScheduleLanguage\.isChange\(source\)/);
   assert.match(entry, /ScheduleRuntime\.save\(this,draft\)/);
   assert.match(runner, /ground\.error == null && ground\.start != null && ground\.shiftMinutes == null/);

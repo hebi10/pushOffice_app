@@ -24,7 +24,7 @@ test('adaptive calendar panels and native editor retain existing route and save 
   assert.match(calendar,/layout\.twoPane && styles\.calendarPanelsWide/);
   assert.match(calendar,/panelsTop\.current \+ agendaTop\.current/);
   assert.match(calendar,/openQuickEntryForDate\(selected\)/);
-  assert.match(home,/layout\.twoPane && styles\.homePanelsWide/);
+  assert.match(home,/FlatList/);
   assert.match(native,/override fun onConfigurationChanged/);
   assert.match(native,/root\.requestLayout\(\)/);
   assert.match(native,/IME_FLAG_NO_EXTRACT_UI/);

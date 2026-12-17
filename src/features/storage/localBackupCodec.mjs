@@ -147,8 +147,20 @@ function normalizeSchedule(value) {
   };
 }
 
+function normalizeMemo(value) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  valid(plain(value), '메모 형식이 올바르지 않습니다.');
+  const {id, title, body, sourceApp, packageName, createdAt, updatedAt, scheduleId} = value;
+  valid(typeof id === 'string' && uuid.test(id) && limitedText(title,120,false) &&
+    limitedText(body,4096,false) && limitedText(sourceApp,60,false) && limitedText(packageName,255,false) &&
+    integerTime(createdAt) && integerTime(updatedAt) && updatedAt >= createdAt &&
+    (scheduleId === null || (typeof scheduleId === 'string' && uuid.test(scheduleId))),
+    '메모 내용을 확인해 주세요.');
+  return {id, title, body, sourceApp, packageName, createdAt, updatedAt, scheduleId};
+}
+
 function normalizePayload(payload) {
-  valid(plain(payload) && payload.packageName === PACKAGE && payload.version === VERSION &&
+  valid(plain(payload) && payload.packageName === PACKAGE && [VERSION, 2].includes(payload.version) &&
     limitedText(payload.exportedAt, 40, false) &&
     !Number.isNaN(Date.parse(payload.exportedAt)) &&
     Array.isArray(payload.schedules) && payload.schedules.length <= 10000,
@@ -156,17 +168,28 @@ function normalizePayload(payload) {
   const schedules = payload.schedules.map(normalizeSchedule);
   const ids = new Set(schedules.map(item => item.id));
   valid(ids.size === schedules.length, '백업에 중복된 일정 ID가 있습니다.');
+  const extra = {};
+  if (payload.version === 2) {
+    valid(Array.isArray(payload.memos) && payload.memos.length <= 10000 && plain(payload.sources),
+      '백업의 메모 버전 또는 출처가 잘못되었습니다.');
+    extra.memos = payload.memos.map(normalizeMemo);
+    valid(new Set(extra.memos.map(memo => memo.id)).size === extra.memos.length, '중복된 메모입니다.');
+    const entries = Object.entries(payload.sources);
+    valid(entries.every(([id, app]) => ids.has(id) && limitedText(app,60,false)), '일정 출처가 잘못되었습니다.');
+    extra.sources = Object.fromEntries(entries);
+  }
   return {
-    packageName: PACKAGE, version: VERSION, exportedAt: payload.exportedAt,
+    ...extra,
+    packageName: PACKAGE, version: payload.version, exportedAt: payload.exportedAt,
     schedules, settings: payload.schedulesOnly === true && payload.settings === null ? null : normalizeSettings(payload.settings),
   };
 }
 
 /** A checksum detects accidental damage; it is not a signature or encryption. */
-export async function createLocalBackup(schedules, settings, hash, now = new Date()) {
+export async function createLocalBackup(schedules, settings, hash, now = new Date(), extras) {
   valid(typeof hash === 'function', '백업 무결성 기능을 사용할 수 없습니다.');
   const payload = normalizePayload({
-    packageName: PACKAGE, version: VERSION, exportedAt: now.toISOString(),
+    packageName: PACKAGE, version: extras ? 2 : VERSION, memos: extras?.memos, sources: extras?.sources, exportedAt: now.toISOString(),
     schedules, settings: settings === null ? null : {...settings, newsLanguage: settings.newsLanguage === 'en' ? 'en' : 'ko'},
     schedulesOnly: settings === null,
   });

@@ -17,14 +17,14 @@ POSTERS = ASSETS / "screenshots-refresh-20261111"
 FEATURE = ASSETS / "feature-graphic-refresh-20261111.png"
 ICON = ASSETS / "app-icon.png"
 EXPECTED_FILES = (
-    "01-home-briefing.png",
+    "01-inbox-apps.png",
     "02-calendar.png",
     "03-quick-entry.png",
     "04-save-confirmation.png",
     "05-schedule-detail.png",
     "06-notification-settings.png",
-    "07-ai-model-overview.png",
-    "08-ai-model-details.png",
+    "07-memos.png",
+    "08-my.png",
 )
 EXPECTED_ICON_SHA256 = "01b40efbf483830618d8e932d7afeeef7fa4f7ff602eb15cf00b455665eed803"
 

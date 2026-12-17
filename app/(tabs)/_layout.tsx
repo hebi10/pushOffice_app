@@ -1,7 +1,7 @@
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { useAdaptiveLayout } from '@/src/lib/useAdaptiveLayout';
 import { Ionicons } from '@expo/vector-icons';
-import { AppBrandHeader, NotificationSettingsAction } from '@/src/components/ui/AppBrandHeader';
+import { AppBrandHeader } from '@/src/components/ui/AppBrandHeader';
 import { APP_FONT_FAMILY } from '@/src/lib/typography';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,7 +15,6 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerTitle: () => <AppBrandHeader />,
-        headerRight: () => <NotificationSettingsAction />,
         headerTitleAlign: 'left',
         headerShadowVisible: false,
         headerStyle: { backgroundColor: colors.headerBackground },
@@ -24,58 +23,63 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.tabBarBorder,
-          borderTopWidth: 0.5,
+          borderTopWidth: 1,
           height: layout.tabHeight + insets.bottom,
           paddingBottom: insets.bottom,
           paddingTop: 4,
         },
         tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textTertiary,
+        tabBarInactiveTintColor: colors.textSecondary,
         tabBarLabelStyle: { fontFamily: APP_FONT_FAMILY, fontSize: 11 },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Push Office',
-          tabBarLabel: '홈',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size ?? 22} color={color} />
+          title: '홈',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'home' : 'home-outline'} size={size ?? 22} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="apps"
+        options={{
+          title: '앱 구분',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'grid' : 'grid-outline'} size={size ?? 22} color={color} />
           ),
         }}
       />
       <Tabs.Screen
         name="calendar"
         options={{
-          title: '일정',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-outline" size={size ?? 22} color={color} />
+          title: '달력',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'calendar' : 'calendar-outline'} size={size ?? 22} color={color} />
           ),
         }}
       />
-      {/* 채팅 내역 · 브리핑(구) 탭은 숨기되 라우트는 유지 */}
       <Tabs.Screen
-        name="chatHistory"
+        name="my"
         options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="briefing"
-        options={{
-          href: null,
+          title: '마이',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'person' : 'person-outline'} size={size ?? 22} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
           title: '설정',
-          headerRight: () => null,
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="settings-outline" size={size ?? 22} color={color} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'settings' : 'settings-outline'} size={size ?? 22} color={color} />
           ),
         }}
       />
+      <Tabs.Screen name="chatHistory" options={{ href: null }} />
+      <Tabs.Screen name="briefing" options={{ href: null }} />
     </Tabs>
   );
 }

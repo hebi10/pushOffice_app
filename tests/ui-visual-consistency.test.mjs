@@ -9,7 +9,7 @@ test('native quick entry presents branded choices without legacy list dialogs', 
   assert.match(native, /showBrandedDialog\("변경할 일정을 선택해 주세요"/);
   assert.match(native, /showBrandedDialog\(/);
   assert.doesNotMatch(native, /\.setItems\(candidates/);
-  assert.match(native, /pairedButtons\("기기 AI로 해석"/);
+  assert.doesNotMatch(native, /pairedButtons\("기기 AI로 해석"/);
 });
 
 test('both widget layouts have day and night palette references', () => {
@@ -27,7 +27,7 @@ test('both widget layouts have day and night palette references', () => {
 });
 
 test('all retained app routes use the same heading or dialog components', () => {
-  for (const page of ['briefing', 'chatHistory', 'calendar', 'index', 'settings']) {
+  for (const page of ['calendar', 'my', 'settings']) {
     const route = source(`app/(tabs)/${page}.tsx`);
     assert.match(route, /ScreenIntro/);
   }

@@ -3,30 +3,20 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const home = read('app/(tabs)/index.tsx');
-const intro = read('src/components/ui/ScreenIntro.tsx');
-const brand = read('src/components/ui/AppBrandHeader.tsx');
-const signIn = read('app/(auth)/sign-in.tsx');
 const native = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt');
 
-test('10-B loads the same flat calendar artwork in light and dark', () => {
-  assert.match(home, /illustration-home-mono\.png/);
-  assert.match(home, /monochromeArtwork/);
-  assert.doesNotMatch(home, /illustration-home\.jpg/);
-  assert.match(intro, /monochromeArtwork \? \(/);
-  assert.match(intro, /tintColor: colors\.primary/);
-  assert.match(intro, /artwork && !compact && !isDark/);
-  assert.match(intro, /featured && styles\.featuredArtwork/);
+test('The shared mark is accessible in both themes', () => {
+  const code = readFileSync(new URL('../src/components/ui/AppBrandHeader.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("push-office-mark.png"), "push-office-mark.png");
+  assert.ok(code.includes("tintColor: colors.primary"), "tintColor: colors.primary");
+  assert.ok(code.includes("accessibilityLabel=\"Push Office\""), "accessibilityLabel=\"Push Office\"");
 });
 
-test('10-B brandmark uses semantic tint and accessible preserved labels', () => {
-  assert.match(brand, /push-office-mark\.png/);
-  assert.match(signIn, /push-office-mark\.png/);
-  assert.match(brand, /accessibilityLabel="Push Office"/);
-  assert.match(signIn, /accessibilityLabel="Push Office 앱 아이콘"/);
-  assert.match(brand, /tintColor: colors\.primary/);
-  assert.match(home, /label="일정 빠르게 추가"/);
-  assert.match(home, /openVoiceQuickEntry/);
+test('Home uses neutral selected actions and a keyboard-accessible filter', () => {
+  const code = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("colors.onPrimary"), "colors.onPrimary");
+  assert.ok(code.includes("accessibilityState={{selected:"), "accessibilityState={{selected:");
+  assert.ok(code.includes("앱별 필터"), "앱별 필터");
 });
 
 test('10-B native quick entry illustration is available in both system themes', () => {

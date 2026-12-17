@@ -24,17 +24,17 @@ test('PO-UI-05 keeps calendar first, selected-date summary, quick entry, then ag
   assert.match(calendar, /enableSwipeMonths/);
 });
 
-test('PO-UI-05 markers display one to three dots using the same occurrence list', () => {
-  assert.match(calendar, /for \(const item of schedules\.data \?\? \[\]\)/);
-  assert.match(calendar, /for \(const \[date, rows\] of dates\) if \(rows\.length\) counts\.set\(date, rows\.length\)/);
+test('PO-UI-05 markers display distinct device and Google dots using the same occurrence list', () => {
+  assert.ok(calendar.includes('for (const item of [...(schedules.data ?? []), ...google.events])'));
+  assert.ok(calendar.includes('for (const [date, rows] of dates)'));
   assert.match(calendar, /date >= start && date <= last/);
   assert.match(calendar, /dates\.get\(selected\)/);
-  assert.match(calendar, /Math\.min\(count, 3\)/);
+  assert.ok(calendar.includes('new Set(rows.map(row =>'));
   assert.match(calendar, /markingType="multi-dot"/);
-  assert.match(calendar, /selectedDotColor: colors\.onPrimary/);
+  assert.match(calendar, /selectedDotColor: key === 'google' \? '#649BFF' : colors\.onPrimary/);
   assert.match(calendar, /selectedTextColor: colors\.onPrimary/);
   assert.match(calendar, /selectedColor: colors\.primary/);
-  assert.match(calendar, /날짜 아래 점은 일정 개수/);
+  assert.match(calendar, /날짜 아래 점은 일정 출처/);
 });
 
 test('PO-UI-05 selected day does not confuse loading, errors, empty and real occurrences', () => {

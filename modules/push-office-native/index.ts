@@ -43,13 +43,6 @@ export interface ReminderCapabilities {
   notificationsAllowed: boolean;
   timing: 'exact' | 'inexact';
 }
-export interface AiStatus {
-  status: 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'error';
-  message: string;
-  /** Non-sensitive code only. */
-  errorCode?: string;
-  retryable?: boolean;
-}
 export interface NotificationSuggestion {
   id: string;
   sourceApp: string;
@@ -67,57 +60,9 @@ export interface NotificationSuggestionStatus {
   accessGranted: boolean;
   pendingCount: number;
 }
-export interface AiModelInfo {
-  id: string;
-  title: string;
-  description: string;
-  engine: 'AICore' | 'LiteRT-LM';
-  license: string;
-  approximateMb: number;
-  sourceUrl: string;
-  state: 'available' | 'downloadable' | 'downloading' | 'not_installed' | 'installed' | 'verifying' | 'error' | 'unavailable';
-  selected: boolean;
-  bytesDownloaded: number;
-  totalBytes: number;
-  message: string;
-  /** Resource estimates, not measured per-model RAM consumption or guaranteed speed. */
-  minAvailableMb?: number;
-  availableMemoryMb?: number;
-  totalMemoryMb?: number;
-  freeStorageMb?: number;
-  memoryReady?: boolean;
-  storageReady?: boolean;
-  recommended?: boolean;
-}
-export interface AiModelTestResult {
-  modelId: string;
-  success: boolean;
-  title?: string;
-  startAt?: number;
-  repeatType?: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
-  message?: string;
-  durationMs: number;
-  verifyMs?: number;
-  initializeMs?: number;
-  generationMs?: number;
-  availableRamBeforeMb?: number;
-  availableRamAfterMb?: number;
-}
-export interface AiModelActionResult {
-  state?: string;
-  selected?: string;
-  message?: string;
-}
-export interface AiDownloadProgress {
-  status: 'started' | 'progress' | 'completed' | 'failed';
-  bytesDownloaded: number;
-  totalBytes: number;
-  errorCode?: string;
-}
 export type PushOfficeNativeEvents = {
   schedulesChanged: () => void;
   notificationSuggestionsChanged: () => void;
-  aiDownloadProgress: (update: AiDownloadProgress) => void;
 };
 export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativeEvents> {
   openQuickEntry(): Promise<void>;
@@ -130,13 +75,12 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   /** Android SAF: user chooses the file. A cancelled picker returns null. */
   pickLocalBackupDocument(): Promise<string | null>;
   /** Atomic, existing IDs are never overwritten; alarm refresh failure is reported separately. */
-  importBackupSchedules(records: NativeSchedule[], approved: {id:string; version:number}[]): Promise<ScheduleSyncResult & { imported: number }>;
+  importBackupSchedules(records: NativeSchedule[], approved: {id:string; version:number}[], memos: import("../../src/features/inbox/native").InboxMemo[], sources: Record<string, string>): Promise<ScheduleSyncResult & { imported: number }>;
   getNotificationSuggestionStatus(): Promise<NotificationSuggestionStatus>;
   getNotificationSuggestionSnapshot(): Promise<{status: NotificationSuggestionStatus; items: NotificationSuggestion[]}>;
   setNotificationCaptureEnabled(enabled: boolean): Promise<boolean>;
   openNotificationAccessSettings(): Promise<void>;
   getNotificationSuggestions(): Promise<NotificationSuggestion[]>;
-  refineNotificationSuggestion(id: string): Promise<NotificationSuggestion>;
   dismissNotificationSuggestion(id: string): Promise<boolean>;
   openNotificationSuggestion(id: string): Promise<void>;
   /** Opens the existing voice editor without starting microphone capture. */
@@ -148,15 +92,6 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   setQuickTileEnabled(enabled: boolean): Promise<boolean>;
   /** Request accepted by launcher; true does not mean the user placed the widget. */
   requestPinWidget(kind: 'small' | 'agenda'): Promise<boolean>;
-  getAiStatus(): Promise<AiStatus>;
-  downloadAiModel(): Promise<AiStatus>;
-  listAiModels(): Promise<AiModelInfo[]>;
-  downloadAiModelById(id: string): Promise<AiModelActionResult>;
-  removeAiModel(id: string): Promise<AiModelActionResult>;
-  verifyAiModel(id: string): Promise<AiModelActionResult>;
-  selectAiModel(id: string): Promise<AiModelActionResult>;
-  testAiModel(id: string, text: string): Promise<AiModelTestResult>;
-  generateBriefing(prompt: string): Promise<string>;
   refreshWidgets(): Promise<void>;
   setUiTheme(mode: 'system' | 'light' | 'dark'): Promise<void>;
   getSchedules(): Promise<NativeSchedule[]>;
@@ -195,7 +130,6 @@ export const PushOfficeNative: PushOfficeNativeModule = native ?? ({
   setNotificationCaptureEnabled: unavailable,
   openNotificationAccessSettings: unavailable,
   getNotificationSuggestions: async () => [],
-  refineNotificationSuggestion: unavailable,
   dismissNotificationSuggestion: unavailable,
   openNotificationSuggestion: unavailable,
   openVoiceQuickEntry: unavailable,
@@ -204,15 +138,6 @@ export const PushOfficeNative: PushOfficeNativeModule = native ?? ({
   getQuickTileEnabled: async () => false,
   setQuickTileEnabled: unavailable,
   requestPinWidget: unavailable,
-  getAiStatus: async () => ({ status: 'unavailable', message: '기기 AI는 지원되는 Android 기기에서 사용할 수 있습니다.' }),
-  downloadAiModel: unavailable,
-  listAiModels: async () => [],
-  downloadAiModelById: unavailable,
-  removeAiModel: unavailable,
-  verifyAiModel: unavailable,
-  selectAiModel: unavailable,
-  testAiModel: unavailable,
-  generateBriefing: unavailable,
   refreshWidgets: unavailable,
   setUiTheme: unavailable,
   getSchedules: async () => [],

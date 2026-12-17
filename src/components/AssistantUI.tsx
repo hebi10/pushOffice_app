@@ -171,8 +171,8 @@ export function SettingRow({
         disabled={disabled}
         value={value}
         onValueChange={onValueChange}
-        trackColor={{ false: colors.inputBorder, true: colors.primaryLight }}
-        thumbColor={value ? colors.primary : colors.surfaceBorder}
+        trackColor={{ false: colors.textSecondary, true: colors.primary }}
+        thumbColor={value ? colors.onPrimary : colors.surface}
       />
     </View>
   );

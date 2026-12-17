@@ -1,8 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Calendar, LocaleConfig } from 'react-native-calendars';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { GoogleEventRow, isGoogleEvent, useGoogleCalendar } from '@/src/features/google';
+import { Inbox } from '@/src/features/inbox/native';
 import { AssistantButton, AssistantCard, assistantStyles as s } from '@/src/components/AssistantUI';
 import { EmptyState } from '@/src/components/EmptyState';
 import { ScreenIntro } from '@/src/components/ui/ScreenIntro';
@@ -56,12 +58,31 @@ export default function CalendarScreen() {
   const monthSchedules = useMonthSchedules(month.year, month.month, mode === 'month');
   const weekSchedules = useWeekSchedules(selected, mode === 'week');
   const schedules = mode === 'month' ? monthSchedules : weekSchedules;
+  const google = useGoogleCalendar(selected);
+  const {date} = useLocalSearchParams<{ date?: string }>();
+  const [sources, setSources] = useState<Record<string,string>>({});
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    const refresh = () => { void Inbox.snapshot().then(data => {
+      if (active) setSources(data.sources);
+    }).catch(() => { if (active) setSources({}); }); };
+    refresh();
+    const unsubscribe = Inbox.subscribe(refresh);
+    return () => { active = false; unsubscribe(); };
+  }, []));
   const weekDays = useMemo(() => weekDateKeys(selected), [selected]);
   const weekRows = weekDayRows(weekDays, weekRowWidth, uiSizes.touchMinHeight, uiSpacing.xxs);
   const selectDay = (date: string) => {
     setSelected(date);
     setMonth({ year: Number(date.slice(0,4)), month: Number(date.slice(5,7)) });
   };
+  useEffect(() => {
+    if (date && /^\d{4}-\d\d-\d\d$/.test(date) && dayjs(date).format('YYYY-MM-DD') === date) {
+      selectDay(date);
+      setCalendarRevision(value => value + 1);
+      router.setParams({ date: undefined });
+    }
+  }, [date]);
   const goToday = () => {
     selectDay(dayjs(now).format('YYYY-MM-DD'));
     setCalendarRevision(value => value + 1);
@@ -95,7 +116,7 @@ export default function CalendarScreen() {
       (_,i) => shiftCivilDate(monthStart,i));
     const result = new Map<string, ScheduleDoc[]>();
     for (const date of visible) result.set(date,[]);
-    for (const item of schedules.data ?? []) {
+    for (const item of [...(schedules.data ?? []), ...google.events]) {
       const start = dayjs(item.startAt.toDate()).format('YYYY-MM-DD');
       const last = item.endAt && item.endAt.toMillis() > item.startAt.toMillis()
         ? dayjs(item.endAt.toMillis()-1).format('YYYY-MM-DD') : start;
@@ -103,19 +124,18 @@ export default function CalendarScreen() {
       else for (const date of visible) if (date >= start && date <= last) result.get(date)?.push(item);
     }
     return result;
-  },[mode, weekDays, monthStart, schedules.data]);
+  },[mode, weekDays, monthStart, schedules.data, google.events]);
 
   const marks = useMemo(() => {
-    const counts = new Map<string, number>();
-    const dotColors = [colors.primary, colors.success, isDark ? '#FBBF24' : '#D97706'];
-    for (const [date, rows] of dates) if (rows.length) counts.set(date, rows.length);
     const result: Record<string, DayMark> = {};
-    for (const [date, count] of counts) {
+    for (const [date, rows] of dates) {
+      const kinds = new Set(rows.map(row =>
+        isGoogleEvent(row) || google.linkedIds.has(row.id ?? '') ? 'google' : 'local'));
       result[date] = {
-        dots: Array.from({ length: Math.min(count, 3) }, (_, index) => ({
-          key: 'appointment-' + index,
-          color: dotColors[index],
-          selectedDotColor: colors.onPrimary,
+        dots: Array.from(kinds, key => ({
+          key,
+          color: key === 'google' ? (isDark ? '#94BBFF' : '#235ABA') : colors.primary,
+          selectedDotColor: key === 'google' ? '#649BFF' : colors.onPrimary,
         })),
       };
     }
@@ -126,7 +146,7 @@ export default function CalendarScreen() {
       selectedTextColor: colors.onPrimary,
     };
     return result;
-  }, [dates, selected, colors.primary, colors.success, colors.onPrimary, isDark]);
+  }, [dates, selected, colors.primary, google.linkedIds, colors.onPrimary, isDark]);
 
   const items = (dates.get(selected) ?? []).slice().sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis());
   const first = items[0];
@@ -142,9 +162,18 @@ export default function CalendarScreen() {
       ref={calendarScrollRef}
       style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={[s.content,{maxWidth:layout.contentMaxWidth}]}
-      refreshControl={<RefreshControl refreshing={schedules.isRefetching} onRefresh={() => { void schedules.refetch(); }} />}
+      refreshControl={<RefreshControl refreshing={schedules.isRefetching} onRefresh={() => { void schedules.refetch(); google.refresh(); }} />}
     >
-      {!layout.narrow ? <ScreenIntro title="캘린더" compact /> : null}
+      <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',justifyContent:'space-between'}}>
+        <ScreenIntro title="달력" compact />
+        <TouchableOpacity accessibilityRole="button" onPress={() => router.navigate('/(tabs)/my')}
+          style={{minHeight:48,justifyContent:'center'}}>
+          <Text style={{color:google.connected ? (isDark ? '#94BBFF' : '#235ABA') : colors.textSecondary}}>
+            {google.connected ? 'Google 연동됨' : 'Google 연결'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+      {google.message ? <Text style={{color:colors.textSecondary}}>{google.message}</Text> : null}
       <View style={styles.calendarActions}>
         <View style={styles.searchAction}><AssistantButton label="전체 일정 검색" icon="search-outline" secondary onPress={() => router.push('/schedule-search')} /></View>
         <AssistantButton label="오늘" icon="today-outline" secondary onPress={goToday} />
@@ -208,13 +237,13 @@ export default function CalendarScreen() {
             </View>
           </View>
         )}
-        {mode === 'month' && !schedules.isError && (schedules.data?.length ?? 0) > 0 ? (
+        {mode === 'month' && !schedules.isError && (schedules.data?.length ?? 0) + google.events.length > 0 ? (
           <Text
-            accessibilityLabel="날짜 아래 점은 일정 개수(최대 3개)를 표시합니다. 날짜를 선택해 일정을 확인하세요."
+            accessibilityLabel="날짜 아래 점은 일정 출처를 표시합니다. 날짜를 선택해 일정을 확인하세요."
             numberOfLines={1}
             style={[styles.markHint, { color: colors.textSecondary }]}
           >
-            점은 일정 건수를 나타냅니다 (최대 3개)
+            기기 일정은 기본색, Google 일정은 파란색 점으로 표시합니다
           </Text>
         ) : null}
         {layout.narrow && first && !schedules.isError && !schedules.isLoading ? (
@@ -265,13 +294,20 @@ export default function CalendarScreen() {
             <AssistantButton label="일정 다시 조회" icon="refresh-outline" secondary onPress={() => { void schedules.refetch(); }} />
           </View>
         ) : items.length ? (
-          items.map(item => (
+          items.map(item => isGoogleEvent(item) ? (
+            <GoogleEventRow key={'google-' + item.id + '-' + item.startAt.toMillis()} schedule={item} />
+          ) : (
+            <View key={item.id + '-' + item.startAt.toMillis()}>
+            <Text style={[s.caption, { color: colors.textSecondary }]}>
+              {google.linkedIds.has(item.id ?? '') ? 'Google에 저장' : '기기 저장'}
+              {sources[item.id ?? ''] ? ' · ' + sources[item.id ?? ''] + '에서 정리' : ''}
+            </Text>
             <ScheduleItem
-              key={item.id + '-' + item.startAt.toMillis()}
               schedule={item}
               continuing={dayjs(item.startAt.toDate()).format('YYYY-MM-DD') < selected}
               variant="calendar"
             />
+            </View>
           ))
         ) : (
           <EmptyState message="선택한 날짜에 일정이 없습니다." />

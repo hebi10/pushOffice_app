@@ -9,7 +9,7 @@ import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArraySet
 
 /** One SQLite database shared by JS, native entry, widgets, and receivers. */
-class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "push_office_local.db", null, 6) {
+class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "push_office_local.db", null, 7) {
   private val storageContext=context.applicationContext
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL("""CREATE TABLE schedules (
@@ -22,6 +22,7 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
       reminderOffsets TEXT NOT NULL DEFAULT '0', completedAt INTEGER, excludedStarts TEXT NOT NULL DEFAULT '',
       originId TEXT, originAt INTEGER)""")
     db.execSQL("CREATE INDEX schedules_start ON schedules(startAt)")
+    InboxStore.createTables(db)
   }
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
     if (oldVersion < 2) {
@@ -43,6 +44,7 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
       db.execSQL("ALTER TABLE schedules ADD COLUMN originId TEXT")
       db.execSQL("ALTER TABLE schedules ADD COLUMN originAt INTEGER")
     }
+    if (oldVersion < 7 && newVersion >= 7) InboxStore.createTables(db)
   }
   fun all(): List<ScheduleRecord> = readableDatabase.query("schedules", null, null, null, null, null, "startAt ASC").use { cursor ->
     buildList { while (cursor.moveToNext()) add(read(cursor)) }
@@ -72,7 +74,8 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
     records.size
   }
   /** No replacement of local schedules. Only explicitly approved new exclusions can be added. */
-  fun importBackupRecords(records: List<ScheduleRecord>, approved: Map<String, Long> = emptyMap()): Int = ScheduleSerial.withLock {
+  fun importBackupRecords(records: List<ScheduleRecord>, approved: Map<String, Long> = emptyMap(),
+    memos: List<Map<String, Any?>> = emptyList(), sources: Map<String, String> = emptyMap()): Int = ScheduleSerial.withLock {
     require(records.size <= 10000 && records.map { it.id }.toSet().size == records.size) {
       "백업의 일정 수 또는 ID가 올바르지 않습니다."
     }
@@ -84,6 +87,7 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
     try {
       val merged = mutableSetOf<String>()
       val incoming = records.associateBy { it.id }
+      val newIds = mutableSetOf<String>()
       val origins = mutableMapOf<Pair<String, Long>, String>()
       if (records.any { it.originId != null }) {
         all().forEach { row ->
@@ -100,6 +104,7 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
         }
         if (get(record.id) == null) {
           write(record, true, null)
+          newIds.add(record.id)
           imported++
         } else if (record.excludedStarts.isNotEmpty()) {
           val current = checkNotNull(get(record.id))
@@ -121,10 +126,19 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
         }
       }
       require(merged == approved.keys) { "복원 전 일정이 변경되었습니다. 다시 확인해 주세요." }
+      InboxStore.restore(db, memos, sources, newIds)
       db.setTransactionSuccessful()
     } finally { db.endTransaction() }
     if (imported > 0 || approved.isNotEmpty()) notifyChanged()
+    if (memos.isNotEmpty() || sources.isNotEmpty()) InboxStore.notifyChanged()
     imported
+  }
+  /** Part of the inbox item's transaction. The caller publishes changes only after commit. */
+  internal fun insertFromInbox(record: ScheduleRecord) {
+    check(writableDatabase.inTransaction() && get(record.id) == null)
+    readableDatabase.rawQuery("SELECT 1 FROM schedules WHERE title=? AND startAt=? LIMIT 1",
+      arrayOf(record.title, record.startAt.toString())).use { require(!it.moveToFirst()) { "이미 저장된 일정입니다." } }
+    write(record, false, null)
   }
   /** Caller holds ScheduleSerial; notifications belong after an entire mutation commits. */
   private fun write(record: ScheduleRecord, allowPast: Boolean, zone: ZoneId?): ScheduleRecord {

@@ -7,11 +7,11 @@ const native = read('modules/push-office-native/android/src/main/java/expo/modul
 const capture = read('tools/ui/capture_android.py');
 const verify = read('tools/ui/verify_captures.py');
 
-test('stage 3 groups optional voice and device AI actions without auto-recording', () => {
+test('stage 3 groups optional voice without model inference without auto-recording', () => {
   assert.match(native, /optionalToolsStart=root\.childCount/);
   assert.match(native, /optionalTools\.visibility=if\(voice\) View\.VISIBLE else View\.GONE/);
-  assert.match(native, /음성·AI 도구 펼치기/);
-  assert.match(native, /session\.startModel/);
+  assert.match(native, /음성 도구 펼치기/);
+  assert.doesNotMatch(native, /session\.startModel/);
   assert.doesNotMatch(native, /if\(voice\) beginSpeech\(/);
 });
 

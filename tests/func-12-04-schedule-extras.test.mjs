@@ -82,7 +82,7 @@ test('both native JSON serialization and new schedule detail UI preserve the fie
     assert.ok(detail.includes('set' + key[0].toUpperCase() + key.slice(1)), key);
     assert.ok(quick.includes(key + '='));
   }
-  assert.match(store, /"push_office_local\.db", null, 6/);
+  assert.match(store, /"push_office_local\.db", null, 7/);
   assert.match(store, /ALTER TABLE schedules ADD COLUMN originId TEXT/);
   assert.match(store, /ALTER TABLE schedules ADD COLUMN originAt INTEGER/);
   assert.match(store, /if \(oldVersion < 2\)/);

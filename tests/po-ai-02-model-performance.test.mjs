@@ -37,13 +37,9 @@ test('PO-AI-02 list cache cannot authorize inference or model selection; file le
   assert.match(store,/putLong\(id \+ "_download",next\)\.commit\(\)/);
 });
 
-test('PO-AI-02 screen pauses polling when hidden or busy and does not auto-select',()=>{
-  const ui=read('app/ai-models.tsx');
-  assert.match(ui,/if \(!focused \|\| !foreground \|\| busyId \|\| !downloading\) return/);
-  assert.match(ui,/refreshRequested\.current/);
-  assert.match(ui,/현재 기기 기준 추천/);
-  assert.match(ui,/!result\?\.success\|\|!hasRuntimeMemory\(model\)/);
-  assert.match(ui,/if \(revision !== sampleRevision\.current\) break/);
-  assert.match(ui,/describeInferenceMetrics\(result\)/);
-  assert.doesNotMatch(ui,/if \(model\.recommended\)[^\n]*selectAiModel/);
+test('The former model route does not poll in the background', () => {
+  const code = readFileSync(new URL('../app/ai-models.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("Redirect"), "Redirect");
+  assert.ok(!code.includes("setInterval"), "!setInterval");
+  assert.ok(!code.includes("selectAiModel"), "!selectAiModel");
 });

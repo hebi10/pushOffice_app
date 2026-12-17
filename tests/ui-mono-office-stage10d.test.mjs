@@ -3,27 +3,14 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const home = read('app/(tabs)/index.tsx');
 const calendar = read('app/(tabs)/calendar.tsx');
-const settings = read('app/(tabs)/settings.tsx');
 const detail = read('app/schedule/[id].tsx');
 
-test('10-D keeps next and today schedules ahead of optional notification consent', () => {
-  const positions = [
-    'label="일정 빠르게 추가"',
-    'title="다음 일정"',
-    'title="오늘의 브리핑"',
-    'title="오늘 일정"',
-    'title="알림에서 일정 추천"',
-    'title="외부 브리핑"',
-  ].map(value => home.indexOf(value));
-  assert.ok(positions.every(value => value >= 0), 'Required home block missing');
-  assert.ok(positions.every((value, index) => index === 0 || value > positions[index - 1]), 'Home priorities changed');
-  assert.doesNotMatch(home, /styles\.nextAccent/);
-  assert.match(home, /backgroundColor: colors\.inputBackground, borderColor: colors\.inputBorder/);
-  for (const value of ['nextEndAt.getTime() > nextAt.getTime()', 'todayItems.map(', 'PushOfficeNative.openQuickEntry()', 'PushOfficeNative.openVoiceQuickEntry()', 'PushOfficeNative.generateBriefing(', 'external.mutate(']) {
-    assert.ok(home.includes(value), value);
-  }
+test('Home never stores a row on first tap', () => {
+  const code = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("setReview([item])"), "setReview([item])");
+  assert.ok(!code.includes("Inbox.confirm"), "!Inbox.confirm");
+  assert.ok(!code.includes("saveSchedule("), "!saveSchedule(");
 });
 
 test('10-D selected calendar summary is informative, not a fake action', () => {
@@ -36,15 +23,12 @@ test('10-D selected calendar summary is informative, not a fake action', () => {
   }
 });
 
-test('10-D settings selection and save feedback are neutral, readable and accessible', () => {
-  assert.match(settings, /backgroundColor: active \? colors\.primaryLight : colors\.surface/);
-  assert.match(settings, /borderColor: active \? colors\.inputBorder : colors\.surfaceBorder/);
-  assert.ok(settings.includes('accessibilityState={{ selected: active }}'));
-  assert.equal((settings.match(/accessibilityRole="alert"/g) || []).length, 2);
-  assert.equal((settings.match(/name="checkmark-circle-outline"/g) || []).length, 2);
-  for (const value of ['saveAssistantSettings(patch)', 'PushOfficeNative.setNotificationCaptureEnabled(false)', 'retryLegacyRecovery()']) {
-    assert.ok(settings.includes(value), value);
-  }
+test('Settings feedback remains accessible in both themes', () => {
+  const code = readFileSync(new URL('../app/(tabs)/settings.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("accessibilityRole=\"alert\""), "accessibilityRole=\"alert\"");
+  assert.ok(code.includes("saveFeedback"), "saveFeedback");
+  assert.ok(code.includes("colors.inputBackground"), "colors.inputBackground");
+  assert.ok(code.includes("colors.text"), "colors.text");
 });
 
 test('10-D detail renders local date end values while keeping repeat/save/delete actions', () => {

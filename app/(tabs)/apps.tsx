@@ -1,0 +1,133 @@
+import { Ionicons } from '@expo/vector-icons';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { BackHandler, FlatList, Pressable, Text, View } from 'react-native';
+import { AssistantButton, AssistantTextField, assistantStyles as s } from '@/src/components/AssistantUI';
+import { useTheme } from '@/src/contexts/ThemeContext';
+import { AppLabel, Badge, IconButton, LoadState, Notice, NotificationCard, Sheet, styles } from '@/src/features/inbox/InboxUI';
+import { MemoEditor } from '@/src/features/inbox/MemoEditor';
+import type { InboxItem, InboxMemo } from '@/src/features/inbox/native';
+import { ReviewSheet } from '@/src/features/inbox/ReviewSheet';
+import { groupByPackage } from '@/src/features/inbox/review';
+import { useInbox } from '@/src/features/inbox/useInbox';
+import { dayjs } from '@/src/lib/time';
+import { uiTypography } from '@/src/lib/designTokens';
+
+type Group = ReturnType<typeof groupByPackage>[number];
+type Row = Group | InboxItem | InboxMemo;
+
+export default function AppsScreen() {
+  const { colors } = useTheme();
+  const navigation = useNavigation();
+  const {view} = useLocalSearchParams<{view?:string}>();
+  const {data, error, refreshing, refresh} = useInbox();
+  const [memos,setMemos] = useState(view==='memos');
+  const [source,setSource] = useState<string|null>(null);
+  const [query,setQuery] = useState('');
+  const [search,setSearch] = useState(false);
+  const [edit,setEdit] = useState<InboxMemo|null>(null);
+  const [detail,setDetail] = useState<InboxItem|null>(null);
+  const [review,setReview] = useState<InboxItem[]|null>(null);
+  const reset=useCallback((showMemos:boolean)=>{
+    setMemos(showMemos); setSource(null); setSearch(false); setQuery('');
+  },[]);
+  useEffect(()=>{
+    if (view==='memos') {
+      reset(true);
+      router.setParams({view:undefined});
+    }
+  },[view,reset]);
+  useEffect(()=>{
+    if (error || (data && (!data.accessGranted || !data.settings.enabled))) {
+      setReview(null); setDetail(null); setSource(null);
+    }
+    if (data) {
+      const ids = new Set(data.items.map(row => row.id));
+      setReview(current => current?.some(item => !ids.has(item.id)) ? null : current);
+      setDetail(current => current && !ids.has(current.id) ? null : current);
+    }
+  },[data,error]);
+  useLayoutEffect(()=>{
+    navigation.setOptions({headerRight:()=> <IconButton name={search?'close-outline':'search-outline'}
+      label={search?'검색 닫기':'검색'} onPress={()=>{setSearch(!search);setQuery('');}} />});
+  },[navigation,search]);
+  useFocusEffect(useCallback(()=>{
+    const listener=BackHandler.addEventListener('hardwareBackPress',()=>{
+      if (search) { setSearch(false); setQuery(''); return true; }
+      if (source) { reset(false); return true; }
+      return false;
+    });
+    return ()=>listener.remove();
+  },[search,source,reset]));
+  const rows=useMemo<Row[]>(()=>{
+    if (!data) return [];
+    const key=query.trim().toLowerCase();
+    const match=(row: InboxItem|InboxMemo)=>!key || [row.title,row.body,row.sourceApp,row.packageName]
+      .some(text=>text.toLowerCase().includes(key));
+    if (memos) return data.memos.filter(match);
+    const items=data.items.filter(row=>(!source || row.packageName===source) && match(row));
+    return source || key ? items : groupByPackage(items);
+  },[data,query,memos,source]);
+  const card=[styles.card, {borderColor:colors.surfaceBorder,backgroundColor:colors.surface}];
+  const renderRow=({item}:{item:Row})=>{
+    if ('latest' in item) {
+      const {latest,pending,count}=item;
+      return <Pressable accessibilityRole="button" accessibilityHint="앱별 기록 열기" style={card}
+        onPress={()=>{setSource(latest.packageName);setSearch(true);}}>
+        <View style={styles.row}>
+          <AppLabel item={latest} />
+          <Notice>{count}건</Notice>
+          <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+        </View>
+        {pending>0 && <Badge kind="memo" text={'미정리 '+pending} />}
+        <Text style={[s.body,{color:colors.text}]} numberOfLines={1}>{latest.body}</Text>
+      </Pressable>;
+    }
+    if ('receivedAt' in item) {
+      return <NotificationCard item={item} onPress={()=>{
+        if (item.state==='pending' || item.state==='ignore') setReview([item]);
+        else setDetail(item);
+      }} />;
+    }
+    return <Pressable accessibilityRole="button" accessibilityHint="메모 편집" style={card} onPress={()=>setEdit(item)}>
+      <Notice>{item.sourceApp} · {dayjs(item.createdAt).format('YYYY.MM.DD HH:mm')}</Notice>
+      <Text style={[uiTypography.sectionTitle,{color:colors.text}]}>{item.title}</Text>
+      <Text style={[s.body,{color:colors.text}]} numberOfLines={3}>{item.body}</Text>
+      {item.scheduleId && <Badge kind="schedule" text="일정 연결됨" />}
+    </Pressable>;
+  };
+  return <>
+    <FlatList<Row> data={rows} style={{backgroundColor:colors.background}} contentContainerStyle={s.content}
+      keyExtractor={row=>'latest' in row ? row.latest.packageName : row.id} refreshing={refreshing}
+      onRefresh={refresh} keyboardShouldPersistTaps="handled" renderItem={renderRow}
+      ListHeaderComponent={<View style={styles.stack}>
+        <Text accessibilityRole="header" style={[s.heading,{fontWeight:'700',color:colors.text}]}>앱 구분</Text>
+        <View style={[styles.row,{backgroundColor:colors.inputBackground,borderRadius:10,padding:4}]}>
+          {['앱별 알림','저장된 메모'].map((label,i)=>{
+            const selected=memos===(i===1);
+            return <Pressable key={label} accessibilityRole="tab" accessibilityState={{selected}}
+              style={[styles.touch,styles.flex,{backgroundColor:selected?colors.surface:colors.inputBackground,borderRadius:8}]}
+              onPress={()=>reset(i===1)}>
+              <Text style={[s.body,{textAlign:'center',fontWeight:'700',color:selected?colors.text:colors.textSecondary}]}>{label}</Text>
+            </Pressable>;
+          })}
+        </View>
+        {source && <AssistantButton label={(data?.items.find(r=>r.packageName===source)?.sourceApp ?? source)+' · 전체 앱으로'}
+          icon="arrow-back" secondary onPress={()=>reset(false)} />}
+        {search && <AssistantTextField label={memos?'저장된 메모 검색':'알림 검색'} value={query} onChangeText={setQuery}
+          placeholder="앱 이름, 제목 또는 내용" />}
+      </View>}
+      ListEmptyComponent={!data ? <LoadState error={error} refresh={refresh} /> :
+        <Notice>{query.trim() ? '검색 결과가 없어요.' : memos ? '홈에서 메모로 저장한 내용이 여기에 표시돼요.' : '보관 중인 알림이 없어요.'}</Notice>}
+      ListFooterComponent={data && !memos ? <Notice>일반 알림은 {data.settings.days}일 후 삭제돼요. 저장한 메모와 일정은 그대로 남아요.</Notice> : null}
+    />
+    {edit && <MemoEditor memo={edit} refresh={refresh} onDismiss={()=>setEdit(null)} />}
+    {review && <ReviewSheet items={review} visible={!!data?.accessGranted && data.settings.enabled}
+      refresh={refresh} onDismiss={()=>setReview(null)} />}
+    {detail && <Sheet visible={!!data?.accessGranted && data.settings.enabled} title={detail.sourceApp} onDismiss={()=>setDetail(null)}>
+      <Notice>{dayjs(detail.receivedAt).format('YYYY.MM.DD HH:mm')}</Notice>
+      <Text style={[uiTypography.sectionTitle,{color:colors.text}]}>{detail.title}</Text>
+      <Text style={[s.body,{color:colors.text}]}>{detail.body}</Text>
+    </Sheet>}
+  </>;
+}

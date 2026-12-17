@@ -3,27 +3,16 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const source = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const settings = source('app/(tabs)/settings.tsx');
 const ui = source('src/components/settings/SettingsUI.tsx');
 const capture = source('tools/ui/capture_android.py');
 
-test('PO-UI-04 keeps the basic and advanced settings hierarchy from the guide', () => {
-  for (const label of [
-    '알림과 아침 브리핑',
-    '빠른 설정과 홈 위젯',
-    '기기 내 음성과 AI',
-    '선택한 외부 정보',
-    '이전 일정 가져오기',
-    '화면과 보관',
-    '개인정보와 지원',
-  ]) assert.ok(settings.includes(label), 'Missing settings group: ' + label);
-  assert.match(settings, /section === 'basic'/);
-  assert.match(settings, /accessibilityRole="tab"/);
-  assert.match(settings, /accessibilityState=\{\{ selected: active \}\}/);
-  assert.match(settings, /<SettingsToggleRow/);
-  assert.match(settings, /<SettingsActionRow/);
-  assert.match(settings, /<SettingsChoiceRow/);
-  assert.match(settings, /<SettingsStatusRow/);
+test('Settings retain reminders and separate app access', () => {
+  const code = readFileSync(new URL('../app/(tabs)/settings.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("전체 일정 알림"), "전체 일정 알림");
+  assert.ok(code.includes("일정 알림 권한"), "일정 알림 권한");
+  assert.ok(code.includes("시스템 앱 설정 열기"), "시스템 앱 설정 열기");
+  assert.ok(code.includes("빠른 설정과 홈 위젯"), "빠른 설정과 홈 위젯");
+  assert.ok(code.includes("개인정보와 지원"), "개인정보와 지원");
 });
 
 test('PO-UI-04 settings rows are accessible and support long descriptions', () => {
@@ -38,41 +27,25 @@ test('PO-UI-04 settings rows are accessible and support long descriptions', () =
   assert.match(ui, /colors\.surfaceBorder/);
 });
 
-test('PO-UI-04 preserves saved notification and digest settings and permission flow', () => {
-  for (const field of [
-    'pushEnabled: v',
-    'dailyBriefingEnabled: v',
-    'dailyBriefingTime: { hour: h, minute: m }',
-    'digestTypes: { ...settings.digestTypes, weather: v }',
-    'digestTypes: { ...settings.digestTypes, news: v }',
-    'digestTypes: { ...settings.digestTypes, stocks: v }',
-    'digestCity: city.trim()',
-    'newsKeywords: keywords.split',
-    'newsLanguage: language.trim()',
-    'stockTickers: tickers.split',
-  ]) assert.ok(settings.includes(field), 'Missing existing settings action: ' + field);
-  assert.match(settings, /saveAssistantSettings\(patch\)/);
-  assert.match(settings, /requestNotificationPermission\(\)/);
-  assert.match(settings, /reminderCapabilities\(\)/);
-  assert.match(settings, /PushOfficeNative\.requestAddTile\(\)/);
-  assert.match(settings, /PushOfficeNative\.requestPinWidget\(kind\)/);
+test('Local morning reminder settings validate hours and minutes', () => {
+  const code = readFileSync(new URL('../app/(tabs)/settings.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("dailyBriefingTime: { hour: h, minute: m }"), "dailyBriefingTime: { hour: h, minute: m }");
+  assert.ok(code.includes("h > 23 || m > 59"), "h > 23 || m > 59");
+  assert.ok(code.includes("dailyBriefingEnabled: v"), "dailyBriefingEnabled: v");
+  assert.ok(code.includes("pushEnabled: v"), "pushEnabled: v");
 });
 
-test('PO-UI-04 preserves recovered data, native theme sync and consent-only voice', () => {
-  assert.match(settings, /retryLegacyRecovery\(\)/);
-  assert.match(settings, /recovering/);
-  assert.match(settings, /themeMode: 'system'/);
-  assert.match(settings, /themeMode: 'light'/);
-  assert.match(settings, /themeMode: 'dark'/);
-  assert.match(settings, /PushOfficeNative\.openQuickEntry\(\)/);
-  assert.match(settings, /setNotice\(\{ title: '설정 저장 실패'/);
-  assert.match(settings, /<AppDialog/);
-  const nativeSettings = source('src/features/storage/nativeSettings.ts');
-  assert.match(nativeSettings, /PushOfficeNative\.setUiTheme\(settings\.themeMode\)/);
+test('Backup requires explicit password and restore choices', () => {
+  const code = readFileSync(new URL('../app/(tabs)/my.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("secureTextEntry"), "secureTextEntry");
+  assert.ok(code.includes("setBackupPassword('')"), "setBackupPassword('')");
+  assert.ok(code.includes("setRestoreSettings(false)"), "setRestoreSettings(false)");
+  assert.ok(code.includes("setRestoreMemos(false)"), "setRestoreMemos(false)");
+  assert.ok(code.includes("선택한 항목 복원"), "선택한 항목 복원");
 });
 
-test('PO-UI-04 visual capture includes expanded external options and dark theme settings', () => {
-  assert.match(capture, /04a-settings-external-fields/);
-  assert.match(capture, /04b-settings-advanced-dark/);
+test('PO-UI-04 visual capture includes excluded keywords and dark theme settings', () => {
+  assert.match(capture, /04a-settings-keywords/);
+  assert.match(capture, /04b-settings-collection-dark/);
   assert.match(capture, /03b-settings-basic-dark/);
 });

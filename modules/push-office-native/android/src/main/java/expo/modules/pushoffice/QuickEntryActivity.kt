@@ -388,31 +388,6 @@ class QuickEntryActivity : Activity() {
       "음성 입력 시작", { beginSpeech() },
       "음성 입력 중지", { stopSpeech() }
     )
-    sectionLabel("기기 AI", "지원하는 기기에서만 로컬 해석을 사용합니다.")
-    pairedButtons("기기 AI로 해석", {
-      stopSpeech(); cancelModel()
-      val request=session.startModel(transcript.text.toString())
-      if(request!=null) modelJob=scope.launch {
-        fun current()=session.accepts(request,transcript.text.toString())
-        status.text="기기 AI 상태 확인 중…"
-        try {
-          val selectedModel=AiModelDownloadStore.selected(this@QuickEntryActivity)
-          val availability=if(selectedModel=="gemini-nano") NanoClient.status()
-            else mapOf("status" to "available", "message" to ("선택한 AI 모델: " + AiModelCatalog.get(selectedModel).title))
-          ensureActive(); if(!current()) return@launch
-          status.text=(availability["message"] as? String) ?: "기기 AI 상태를 확인할 수 없습니다."
-          if(availability["status"]=="available") {
-            val now=ZonedDateTime.now(zone)
-            val basic=ScheduleParser.parse(request.source,now,calendarDate)
-            val parsed=if(basic.shiftMinutes!=null || basic.error!=null || basic.start==null) basic else AiModelRunner.parse(
-              this@QuickEntryActivity,selectedModel,request.source,now,calendarDate=calendarDate)
-            ensureActive(); if(current()) preview(parsed,request.source)
-          }
-        } catch(e: CancellationException) { throw e } catch(e: Exception) {
-          if(current()) status.text="${e.message}\n기본 해석 또는 직접 입력을 이용해 주세요."
-        }
-      }
-    }, "AI 해석 취소", { session.inputChanged(); cancelModel(); status.text="기기 AI 해석을 취소했습니다." })
     val optionalTools=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
     while(root.childCount>optionalToolsStart) {
       val item=root.getChildAt(optionalToolsStart)
@@ -420,7 +395,7 @@ class QuickEntryActivity : Activity() {
       optionalTools.addView(item)
     }
     val toolsToggle=Button(this).apply {
-      text=if(voice) "음성·AI 도구 접기" else "음성·AI 도구 펼치기"
+      text=if(voice) "음성 도구 접기" else "음성 도구 펼치기"
       isAllCaps=false
       contentDescription=text
       minimumHeight=dp(48)
@@ -433,7 +408,7 @@ class QuickEntryActivity : Activity() {
       }
       setOnClickListener {
         optionalTools.visibility=if(optionalTools.visibility==View.VISIBLE) View.GONE else View.VISIBLE
-        text=if(optionalTools.visibility==View.VISIBLE) "음성·AI 도구 접기" else "음성·AI 도구 펼치기"
+        text=if(optionalTools.visibility==View.VISIBLE) "음성 도구 접기" else "음성 도구 펼치기"
         contentDescription=text
       }
     }

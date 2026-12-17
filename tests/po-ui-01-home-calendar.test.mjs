@@ -27,9 +27,11 @@ test('home candidate refresh clears data on invalid visits and displays unconfir
   assert.match(hook,/visit !== revision\.current/);
   assert.match(hook,/snapshot\.status\.enabled && snapshot\.status\.accessGranted/);
   assert.match(hook,/clearInterval\(interval\); listener\.remove\(\); app\.remove\(\)/);
-  assert.match(home,/item\.startAt == null \? '날짜·시간 확인 필요'/);
-  assert.match(home,/showAllSuggestions \? notificationSuggestions : notificationSuggestions\.slice/);
-  assert.match(home,/void schedules\.refetch\(\); void refreshSuggestions\(\)/);
+  const inbox=read('src/features/inbox/useInbox.ts');
+  assert.match(inbox,/setData\(undefined\)/);
+  assert.match(inbox,/revision !== current/);
+  assert.match(home,/data\?\.accessGranted/);
+  assert.match(home,/ReviewSheet/);
   const calendar=read('app/(tabs)/calendar.tsx');
   assert.match(calendar,/useWeekSchedules\(selected, mode === 'week'\)/);
   assert.match(calendar,/shiftCivilDate\(selected,-7\)/);

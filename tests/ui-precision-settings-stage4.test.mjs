@@ -9,14 +9,13 @@ const dialog = source('src/components/ui/AppDialog.tsx');
 const capture = source('tools/ui/capture_android.py');
 const verify = source('tools/ui/verify_captures.py');
 
-test('precision stage 4 keeps two settings tabs and reduces header-only repetition', () => {
-  assert.match(settings, /section === 'basic'/);
-  assert.match(settings, /accessibilityRole="tablist"/);
-  assert.match(settings, /accessibilityState=\{\{ selected: active \}\}/);
-  assert.match(settings, /value === 'basic' \? 'settings-outline' : 'options-outline'/);
-  for (const title of ['알림과 아침 브리핑', '빠른 설정과 홈 위젯', '기기 내 음성과 AI', '선택한 외부 정보', '화면과 보관', '개인정보와 지원']) {
-    assert.ok(settings.includes(title), 'Missing setting section: ' + title);
-  }
+test('Theme, font and capture are on the same settings page', () => {
+  const code = readFileSync(new URL('../app/(tabs)/settings.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("폰트 및 글자 크기"), "폰트 및 글자 크기");
+  assert.ok(code.includes("DISPLAY_SETTINGS"), "DISPLAY_SETTINGS");
+  assert.ok(code.includes("InboxSettings"), "InboxSettings");
+  assert.ok(code.includes("시스템 테마"), "시스템 테마");
+  assert.ok(code.includes("어두운 테마"), "어두운 테마");
 });
 
 test('precision stage 4 shows concise sections with accessible status and selected options', () => {
@@ -31,23 +30,15 @@ test('precision stage 4 shows concise sections with accessible status and select
   assert.match(rows, /accessibilityLabel=\{title\}/);
 });
 
-test('precision stage 4 keeps save/permissions/widget/native AI/private data flows', () => {
-  for (const action of [
-    'saveAssistantSettings(patch)',
-    'requestNotificationPermission()',
-    'PushOfficeNative.requestAddTile()',
-    'PushOfficeNative.requestPinWidget(kind)',
-    'PushOfficeNative.getAiStatus()',
-    'PushOfficeNative.openQuickEntry()',
-    'retryLegacyRecovery()',
-    "themeMode: 'dark'",
-    "themeMode: 'light'",
-    "themeMode: 'system'",
-    "Linking.openURL('https://hebi10.github.io/pushOffice_app/privacy/')",
-  ]) assert.ok(settings.includes(action), 'Missing original operation: ' + action);
-  assert.match(settings, /newsKeywords: keywords\.split/);
-  assert.match(settings, /stockTickers: tickers\.split/);
-  assert.match(settings, /digestTypes: \{ \.\.\.settings\.digestTypes, stocks: v \}/);
+test('Scheduling and access controls remain reachable', () => {
+  const code = readFileSync(new URL('../app/(tabs)/settings.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("saveAssistantSettings(patch)"), "saveAssistantSettings(patch)");
+  assert.ok(code.includes("requestNotificationPermission()"), "requestNotificationPermission()");
+  assert.ok(code.includes("requestPinWidget(kind)"), "requestPinWidget(kind)");
+  assert.ok(code.includes("requestAddTile()"), "requestAddTile()");
+  assert.ok(code.includes("Linking.openSettings()"), "Linking.openSettings()");
+  assert.ok(code.includes("개인정보처리방침"), "개인정보처리방침");
+  assert.ok(code.includes("지원 문의"), "지원 문의");
 });
 
 test('precision stage 4 aligns title and icon inside one scroll-safe accessible modal', () => {
@@ -65,20 +56,20 @@ test('precision stage 4 aligns title and icon inside one scroll-safe accessible 
   assert.match(dialog, /showCancel \?/);
 });
 
-test('precision stage 4 captures basic/advanced settings and actual save notice', () => {
+test('precision stage 4 captures retention and filter controls and actual save notice', () => {
   for (const name of [
     '03-settings',
     '03c-settings-time-expanded',
     '03d-settings-save-notice',
-    '04-settings-advanced',
-    '04a-settings-external-fields',
+    '04-settings-retention',
+    '04a-settings-keywords',
     '03b-settings-basic-dark',
-    '04b-settings-advanced-dark',
+    '04b-settings-collection-dark',
   ]) {
     assert.ok(capture.includes(name), 'Missing capture path: ' + name);
-    assert.ok(verify.includes(name + '.png') || name.startsWith('04a-'), 'Required capture verification missing: ' + name);
+    assert.ok(verify.includes(name + '.png'), 'Required capture verification missing: ' + name);
   }
-  assert.match(capture, /if find\("브리핑 시간을 저장했습니다\."\) is None:/);
+  assert.match(capture, /if find\("안내 시간을 저장했습니다\."\) is None:/);
   assert.match(settings, /accessibilityRole="alert"/);
   assert.match(settings, /setSaveFeedback\(success\)/);
 });

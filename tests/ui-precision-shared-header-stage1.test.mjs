@@ -4,37 +4,23 @@ import test from 'node:test';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
-const tabs = read('app/(tabs)/_layout.tsx');
-const brand = read('src/components/ui/AppBrandHeader.tsx');
 const intro = read('src/components/ui/ScreenIntro.tsx');
 const tokens = read('src/lib/designTokens.ts');
 const shared = read('src/components/AssistantUI.tsx');
-const home = read('app/(tabs)/index.tsx');
-const calendar = read('app/(tabs)/calendar.tsx');
-const settings = read('app/(tabs)/settings.tsx');
 
-test('precision stage 1 shows one branded header on every main tab without new tabs', () => {
-  assert.match(tabs, /headerTitle: \(\) => <AppBrandHeader\s*\/>/);
-  assert.match(tabs, /headerTitleAlign: 'left'/);
-  assert.match(tabs, /headerShadowVisible: false/);
-  assert.match(tabs, /name="index"/);
-  assert.match(tabs, /name="calendar"/);
-  assert.match(tabs, /name="settings"/);
-  assert.match(tabs, /name="chatHistory"[\s\S]*?href: null/);
-  assert.match(tabs, /name="briefing"[\s\S]*?href: null/);
-  assert.doesNotMatch(tabs, /name="(?:todos|tasks|focus|profile|ai)"/);
-  assert.match(brand, /assets\/images\/push-office-mark\.png/);
-  assert.match(brand, /PushOffice/);
-  assert.match(brand, /accessibilityRole="header"/);
+test('Five ordered tabs retain the app header', () => {
+  const code = readFileSync(new URL('../app/(tabs)/_layout.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("<AppBrandHeader"), "<AppBrandHeader");
+  assert.ok(code.includes("borderTopWidth: 1"), "borderTopWidth: 1");
+  assert.ok(code.includes("tabBarInactiveTintColor: colors.textSecondary"), "tabBarInactiveTintColor: colors.textSecondary");
+  assert.ok(code.includes("focused ?"), "focused ?");
 });
 
-test('notification icon is a working shortcut to existing settings, not an inert notification inbox', () => {
-  assert.match(tabs, /headerRight: \(\) => <NotificationSettingsAction\s*\/>/);
-  assert.match(tabs, /name="settings"[\s\S]*?headerRight: \(\) => null/);
-  assert.match(brand, /accessibilityRole="button"/);
-  assert.match(brand, /accessibilityLabel="알림 설정으로 이동"/);
-  assert.match(brand, /router\.navigate\('\/\(tabs\)\/settings'\)/);
-  assert.match(brand, /uiSizes\.touchMinHeight/);
+test('Inbox header has a real filter control', () => {
+  const code = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("setOptions({headerRight"), "setOptions({headerRight");
+  assert.ok(code.includes("setChoosing(true)"), "setChoosing(true)");
+  assert.ok(code.includes("알림 수집 설정"), "알림 수집 설정");
 });
 
 test('screen introductions use compact shared typography and artwork spacing', () => {
@@ -51,17 +37,10 @@ test('screen introductions use compact shared typography and artwork spacing', (
   assert.match(shared, /gap: uiSpacing\.sm/);
 });
 
-test('main screens keep their page introductions without duplicating the brand label', () => {
-  for (const screen of [home, calendar, settings]) {
-    assert.match(screen, /<ScreenIntro/);
-  }
-  assert.match(home, /eyebrow=\{dayjs\(now\)\.format\('M월 D일 dddd'\)\}/);
-  assert.match(calendar, /<ScreenIntro title="캘린더" compact \/>/);
-  assert.match(settings, /<ScreenIntro\s+title="설정"\s+compact\s*\/>/);
-  assert.doesNotMatch(home, /eyebrow="PUSH OFFICE/);
-  assert.doesNotMatch(calendar, /eyebrow="PUSH OFFICE/);
-  assert.doesNotMatch(settings, /eyebrow="PUSH OFFICE/);
-  assert.match(home, /PushOfficeNative\.openQuickEntry\(\)/);
-  assert.match(calendar, /onDayPress=/);
-  assert.match(settings, /saveAssistantSettings\(patch\)/);
+test('My has a distinct user heading and summary', () => {
+  const code = readFileSync(new URL('../app/(tabs)/my.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("마이페이지"), "마이페이지");
+  assert.ok(code.includes("정리한 알림"), "정리한 알림");
+  assert.ok(code.includes("등록 일정"), "등록 일정");
+  assert.ok(code.includes("저장 메모"), "저장 메모");
 });

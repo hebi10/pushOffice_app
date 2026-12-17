@@ -14,16 +14,16 @@ const run = read('tools/ui/run_mono_office_native_qa.sh');
 const native = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt');
 const widgets = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ScheduleWidgetViews.kt');
 
-test('10-F retains all four screens and existing schedule/notification/AI actions', () => {
+test('10-F retains all schedule actions and inbox consent', () => {
   for (const [file, required] of [
-    [home, ['title="다음 일정"', 'title="오늘의 브리핑"', 'PushOfficeNative.openQuickEntry()', 'PushOfficeNative.openVoiceQuickEntry()', 'PushOfficeNative.generateBriefing(', 'external.mutate(']],
+    [home, ['ReviewSheet', 'PlayUpdateDialog', 'PushOfficeNative.openQuickEntry()', '일정 후보', '메모 후보']],
     [calendar, ['markingType="multi-dot"', 'onDayPress={date => setSelected(date.dateString)}', 'title="해당 날짜의 일정"', 'schedules.isError']],
-    [settings, ['saveAssistantSettings(patch)', 'PushOfficeNative.setNotificationCaptureEnabled(false)', 'PushOfficeNative.downloadAiModel()', 'PushOfficeNative.requestPinWidget(kind)', 'retryLegacyRecovery()']],
+    [settings, ['saveAssistantSettings(patch)', 'InboxSettings', 'PushOfficeNative.requestPinWidget(kind)']],
     [detail, ['await update.mutateAsync', 'remove.mutateAsync(id)', "visible={pendingDialog === 'delete'}", "visible={pendingDialog === 'repeat'}", 'PushOfficeNative.snoozeSchedule(id, 10)']],
   ]) for (const symbol of required) assert.ok(file.includes(symbol), symbol);
 });
 
-test('10-F screenshot suite covers real dark native surfaces and 57-screen responsive QA', () => {
+test('10-F screenshot suite covers real dark native surfaces and 70-screen responsive QA', () => {
   assert.match(capture, /assert_native_mono_surface\("11-quick-entry-dark", 100, 1000\)/);
   assert.match(capture, /assert_native_mono_surface\("12-native-editor-dark", 100, 300\)/);
   assert.match(capture, /expected = \(28, 31, 34\)/);
@@ -36,7 +36,7 @@ test('10-F screenshot suite covers real dark native surfaces and 57-screen respo
     '11-quick-entry-dark', '12-native-editor-dark',
     '20a-large-font-home', '20c-large-font-settings',
     '21a-tablet-home', '21c-tablet-settings',
-    '22a-home-today-one', '22b-home-today-three',
+    '22a-calendar-week-one', '22b-calendar-week-three',
     '23b-calendar-today-three', '23c-calendar-today-three-list',
   ]) assert.ok(verify.includes('"' + name + '.png"'), name);
   assert.match(verify, /widget_providers_registered/);
