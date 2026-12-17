@@ -39,6 +39,7 @@ class InboxPolicyTest {
     assertNull(InboxPolicy.classify("김팀장", "내일 오후 3시 또는 오후 4시 회의", now).startAt)
     assertEquals("memo", InboxPolicy.classify("디자인팀", "최종 시안 링크 공유드립니다", now).kind)
     assertEquals("ignore", InboxPolicy.classify("김팀장", "네!", now).kind)
+    assertEquals("ignore", InboxPolicy.classify("이과장", "네, 확인했어요.", now).kind)
     assertEquals("ignore", InboxPolicy.classify("김팀장", "내일 오후 3시 미팅 취소", now).kind)
   }
 }

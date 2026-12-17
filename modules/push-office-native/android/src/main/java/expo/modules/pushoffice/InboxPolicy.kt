@@ -10,7 +10,7 @@ internal object InboxPolicy {
   private val separators = Regex("""[\s\p{Z}\p{Cf}._-]+""")
   private val blocked = Regex("""인증번호|인증코드|인증문자|본인인증|비밀번호|비번|패스워드|보안코드|인증키|출입번호|인증숫자|공동현관|일회용|otp|verificationcode|securitycode|password|passcode|pin번호|signincode|login|카드승인|카드사용|체크카드|신용카드|입금|출금|송금|이체|거래내역|잔액|금융|은행|결제|계좌|광고|배송|택배|쿠폰|할인|이벤트당첨|특가""")
   private val bareCode = Regex("""(?:^|[^\d])\d{4,8}(?!\d|년|월|일|시|분)""")
-  private val reply = Regex("""(?:네+|넵+|예+|응+|ㅇ+|ㅋ+|ㅎ+|감사(?:합니다)?|확인(?:했습니다)?|알겠(?:어요|습니다)|좋아요|ok(?:ay)?|thanks|👍)[\s.!~]*""", RegexOption.IGNORE_CASE)
+  private val reply = Regex("""(?:네+[,\s]+확인했(?:어요|습니다)|네+|넵+|예+|응+|ㅇ+|ㅋ+|ㅎ+|감사(?:합니다)?|확인(?:했습니다)?|알겠(?:어요|습니다)|좋아요|ok(?:ay)?|thanks|👍)[\s.!~]*""", RegexOption.IGNORE_CASE)
   private val travel = Regex("""탑승|항공편|수속|출국|출발|출석|마감""")
   private val monthDay = Regex("""\d{1,2}월\s*\d{1,2}일""")
 
