@@ -30,7 +30,7 @@ export default function TabsLayout() {
         },
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textSecondary,
-        tabBarLabelStyle: { fontFamily: APP_FONT_FAMILY, fontSize: 11 },
+        tabBarLabelStyle: { fontFamily: APP_FONT_FAMILY, fontSize: 12 },
       }}
     >
       <Tabs.Screen

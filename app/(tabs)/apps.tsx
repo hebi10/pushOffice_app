@@ -5,6 +5,7 @@ import { BackHandler, FlatList, Pressable, Text, View } from 'react-native';
 import { AssistantButton, AssistantTextField, assistantStyles as s } from '@/src/components/AssistantUI';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { AppLabel, Badge, IconButton, LoadState, Notice, NotificationCard, Sheet, styles } from '@/src/features/inbox/InboxUI';
+import { sampleInbox } from '@/src/features/inbox/InboxPreview';
 import { MemoEditor } from '@/src/features/inbox/MemoEditor';
 import type { InboxItem, InboxMemo } from '@/src/features/inbox/native';
 import { ReviewSheet } from '@/src/features/inbox/ReviewSheet';
@@ -21,6 +22,7 @@ export default function AppsScreen() {
   const navigation = useNavigation();
   const {view} = useLocalSearchParams<{view?:string}>();
   const {data, error, refreshing, refresh} = useInbox();
+  const [examples,setExamples] = useState<InboxItem[]|null>(null);
   const [memos,setMemos] = useState(view==='memos');
   const [source,setSource] = useState<string|null>(null);
   const [query,setQuery] = useState('');
@@ -29,7 +31,7 @@ export default function AppsScreen() {
   const [detail,setDetail] = useState<InboxItem|null>(null);
   const [review,setReview] = useState<InboxItem[]|null>(null);
   const reset=useCallback((showMemos:boolean)=>{
-    setMemos(showMemos); setSource(null); setSearch(false); setQuery('');
+    setReview(null); setExamples(null); setMemos(showMemos); setSource(null); setSearch(false); setQuery('');
   },[]);
   useEffect(()=>{
     if (view==='memos') {
@@ -38,6 +40,7 @@ export default function AppsScreen() {
     }
   },[view,reset]);
   useEffect(()=>{
+    if (examples) return;
     if (error || (data && (!data.accessGranted || !data.settings.enabled))) {
       setReview(null); setDetail(null); setSource(null);
     }
@@ -46,10 +49,10 @@ export default function AppsScreen() {
       setReview(current => current?.some(item => !ids.has(item.id)) ? null : current);
       setDetail(current => current && !ids.has(current.id) ? null : current);
     }
-  },[data,error]);
+  },[data,error,examples]);
   useLayoutEffect(()=>{
     navigation.setOptions({headerRight:()=> <IconButton name={search?'close-outline':'search-outline'}
-      label={search?'검색 닫기':'검색'} onPress={()=>{setSearch(!search);setQuery('');}} />});
+      label={search?'검색 닫기':'검색'} onPress={()=>{setExamples(null);setSearch(!search);setQuery('');}} />});
   },[navigation,search]);
   useFocusEffect(useCallback(()=>{
     const listener=BackHandler.addEventListener('hardwareBackPress',()=>{
@@ -60,6 +63,7 @@ export default function AppsScreen() {
     return ()=>listener.remove();
   },[search,source,reset]));
   const rows=useMemo<Row[]>(()=>{
+    if (process.env.EXPO_PUBLIC_INBOX_PREVIEW==='1' && examples) return groupByPackage(examples);
     if (!data) return [];
     const key=query.trim().toLowerCase();
     const match=(row: InboxItem|InboxMemo)=>!key || [row.title,row.body,row.sourceApp,row.packageName]
@@ -67,19 +71,24 @@ export default function AppsScreen() {
     if (memos) return data.memos.filter(match);
     const items=data.items.filter(row=>(!source || row.packageName===source) && match(row));
     return source || key ? items : groupByPackage(items);
-  },[data,query,memos,source]);
+  },[data,query,memos,source,examples]);
   const card=[styles.card, {borderColor:colors.surfaceBorder,backgroundColor:colors.surface}];
   const renderRow=({item}:{item:Row})=>{
     if ('latest' in item) {
       const {latest,pending,count}=item;
       return <Pressable accessibilityRole="button" accessibilityHint="앱별 기록 열기" style={card}
-        onPress={()=>{setSource(latest.packageName);setSearch(true);}}>
+        onPress={()=>{
+          if (examples) setReview(examples.filter(row=>row.packageName===latest.packageName));
+          else { setSource(latest.packageName); setSearch(true); }
+        }}>
         <View style={styles.row}>
           <AppLabel item={latest} />
           <Notice>{count}건</Notice>
           <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
         </View>
-        {pending>0 && <Badge kind="memo" text={'미정리 '+pending} />}
+        {pending>0 && <View style={[styles.badge,{backgroundColor:colors.primaryLight}]}>
+          <Text style={[s.subtitle,{fontWeight:'600',color:colors.text}]}>{'미정리 '+pending}</Text>
+        </View>}
         <Text style={[s.body,{color:colors.text}]} numberOfLines={1}>{latest.body}</Text>
       </Pressable>;
     }
@@ -112,17 +121,28 @@ export default function AppsScreen() {
             </Pressable>;
           })}
         </View>
+        {examples && <AssistantButton label="예시 앱 닫기" secondary icon="close" onPress={()=>setExamples(null)} />}
         {source && <AssistantButton label={(data?.items.find(r=>r.packageName===source)?.sourceApp ?? source)+' · 전체 앱으로'}
           icon="arrow-back" secondary onPress={()=>reset(false)} />}
         {search && <AssistantTextField label={memos?'저장된 메모 검색':'알림 검색'} value={query} onChangeText={setQuery}
           placeholder="앱 이름, 제목 또는 내용" />}
       </View>}
       ListEmptyComponent={!data ? <LoadState error={error} refresh={refresh} /> :
-        <Notice>{query.trim() ? '검색 결과가 없어요.' : memos ? '홈에서 메모로 저장한 내용이 여기에 표시돼요.' : '보관 중인 알림이 없어요.'}</Notice>}
-      ListFooterComponent={data && !memos ? <Notice>일반 알림은 {data.settings.days}일 후 삭제돼요. 저장한 메모와 일정은 그대로 남아요.</Notice> : null}
+        <View style={card}>
+          <Notice>{query.trim() ? '검색 결과가 없어요.' : memos ? '홈에서 메모로 저장한 내용이 여기에 표시돼요.' : '보관 중인 알림이 없어요.'}</Notice>
+          {!query.trim() && !memos && !source && <>
+            <Text style={[s.body,{color:colors.text}]}>{data.accessGranted && data.settings.enabled && data.settings.packages.length ? '선택한 앱에서 새 알림이 오면 여기에 표시돼요.' : '알림을 읽을 앱을 선택하고 수집을 켜면 새 알림이 앱별로 모여요.'}</Text>
+            <AssistantButton label="알림 수집 설정" secondary icon="options-outline" onPress={()=>router.navigate('/(tabs)/settings')} />
+            {process.env.EXPO_PUBLIC_INBOX_PREVIEW==='1' && !search &&
+              <AssistantButton label="예시 앱 보기" secondary icon="eye-outline" onPress={()=>setExamples(sampleInbox().items)} />}
+          </>}
+        </View>}
+      ListFooterComponent={data && !memos ? <View style={{backgroundColor:colors.inputBackground,padding:12,borderRadius:8}}>
+          <Notice>일반 알림은 {data.settings.days}일 후 삭제돼요. 저장한 메모와 일정은 그대로 남아요.</Notice>
+        </View> : null}
     />
     {edit && <MemoEditor memo={edit} refresh={refresh} onDismiss={()=>setEdit(null)} />}
-    {review && <ReviewSheet items={review} visible={!!data?.accessGranted && data.settings.enabled}
+    {review && <ReviewSheet key={examples?'preview':'inbox'} example={!!examples} items={review} visible={!!examples || (!!data?.accessGranted && data.settings.enabled)}
       refresh={refresh} onDismiss={()=>setReview(null)} />}
     {detail && <Sheet visible={!!data?.accessGranted && data.settings.enabled} title={detail.sourceApp} onDismiss={()=>setDetail(null)}>
       <Notice>{dayjs(detail.receivedAt).format('YYYY.MM.DD HH:mm')}</Notice>

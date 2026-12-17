@@ -1,17 +1,17 @@
 import React, { useState } from 'react';
-import { ScrollView, View } from 'react-native';
-import { AssistantButton, assistantStyles as s } from '@/src/components/AssistantUI';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { assistantStyles as s } from '@/src/components/AssistantUI';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { dayjs } from '@/src/lib/time';
-import { Notice, NotificationCard, styles } from './InboxUI';
+import { type Filter, InboxControls, NotificationCard, styles } from './InboxUI';
 import { MemoEditor } from './MemoEditor';
 import type { InboxItem, InboxKind, InboxMemo } from './native';
 import { ReviewSheet } from './ReviewSheet';
 
-function sample() {
+export function sampleInbox() {
   const now = dayjs();
   const row = (index:number, sourceApp:string, title:string, body:string, kind:InboxKind, suggestedTitle:string): InboxItem => ({
-    id:'preview-'+index, packageName:'preview.'+index, sourceApp, title, body, kind, suggestedTitle,
+    id:'preview-'+index, packageName:'preview.'+sourceApp, sourceApp, title, body, kind, suggestedTitle,
     receivedAt:now.subtract(2+index*15,'minute').valueOf(), state:'pending', icon:null,
     startAt:index===0 ? now.add(1,'day').hour(15).minute(0).valueOf() : null,
     suggestedDate:index===1 ? now.add(2,'month').date(15).format('YYYY-MM-DD') : null,
@@ -29,16 +29,24 @@ function sample() {
 
 export function InboxPreview({exit}: {exit:()=>void}) {
   const { colors } = useTheme();
-  const [{ items, memo }] = useState(sample);
+  const [{ items, memo }] = useState(sampleInbox);
   const [review,setReview]=useState<InboxItem[]|null>(null);
   const [editing,setEditing]=useState(false);
+  const [filter,setFilter]=useState<Filter>('all');
+  const shown=items.filter(item=>filter==='all' || item.kind===filter);
   return <ScrollView contentContainerStyle={s.content} style={{backgroundColor:colors.background}}>
-    <Notice>예시 화면입니다. 입력한 내용은 기기에 저장되지 않아요.</Notice>
-    <AssistantButton label="예시 알림 5건 정리" icon="checkmark-done" onPress={()=>setReview(items)} />
-    <AssistantButton label="예시 메모 편집" secondary icon="document-text-outline" onPress={()=>setEditing(true)} />
-    <AssistantButton label="체험 종료" secondary icon="close" onPress={exit} />
+    <InboxControls example filter={filter} setFilter={setFilter} count={shown.length} onReview={()=>setReview(shown)} />
+    <View style={[styles.wrap,{justifyContent:'space-between'}]}>
+      <Text style={[s.caption,{color:colors.textSecondary}]}>예시 · 저장 안 됨</Text>
+      <Pressable accessibilityRole="button" style={styles.touch} onPress={()=>setEditing(true)}>
+        <Text style={[s.subtitle,{color:colors.text,fontWeight:'600'}]}>예시 메모 편집</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" style={styles.touch} onPress={exit}>
+        <Text style={[s.subtitle,{color:colors.text,fontWeight:'600'}]}>체험 종료</Text>
+      </Pressable>
+    </View>
     <View style={styles.stack}>
-      {items.map(item=><NotificationCard key={item.id} item={item} onPress={()=>setReview([item])} />)}
+      {shown.map(item=><NotificationCard key={item.id} item={item} onPress={()=>setReview([item])} />)}
     </View>
     {review && <ReviewSheet items={review} visible example onDismiss={()=>setReview(null)} refresh={()=>{}} />}
     {editing && <MemoEditor memo={memo} example onDismiss={()=>setEditing(false)} refresh={()=>{}} />}

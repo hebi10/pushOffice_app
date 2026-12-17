@@ -9,7 +9,11 @@ test('Filtered review handles only displayed rows', () => {
   const code = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   assert.ok(code.includes("data={shown}"), "data={shown}");
   assert.ok(code.includes("setReview(shown)"), "setReview(shown)");
-  assert.ok(code.includes("disabled={!shown.length}"), "disabled={!shown.length}");
+  const controls = read('src/features/inbox/InboxUI.tsx');
+  for (const screen of [code, read('src/features/inbox/InboxPreview.tsx')]) {
+    assert.match(screen, /<InboxControls [^>]*count=\{shown.length\} onReview=\{\(\)=>setReview\(shown\)\}/);
+  }
+  assert.match(controls, /disabled=\{!count\} onPress=\{onReview\}/);
 });
 
 test('Inbox does not invent agenda items', () => {

@@ -133,7 +133,7 @@ export function ReviewSheet({ items, visible, onDismiss, refresh, example=false 
       </>}
       {!!error && <Notice error>{error}</Notice>}
       {!finished && <>
-        <Notice>배지를 눌러 유형과 내용을 바꿀 수 있어요. 체크를 해제하면 나중에 정리할 수 있어요.</Notice>
+        <Notice>규칙으로 분류했어요. 배지를 눌러 수정하거나 체크를 풀어 나중에 정리하세요.</Notice>
         {drafts.map((draft,i)=>{
           const item=lookup.get(draft.id)!;
           const openEditor=()=>setEdit({
@@ -142,8 +142,8 @@ export function ReviewSheet({ items, visible, onDismiss, refresh, example=false 
             time:draft.startAt ? dayjs(draft.startAt).format('HHmm') : '',
           });
           const needsTime=draft.kind==='schedule' && (!draft.startAt || draft.startAt<=now);
-          const description=needsTime ? (item.suggestedDate ? item.suggestedDate+' · 시간 입력' : '날짜·시간 입력') :
-            draft.kind==='schedule' ? dayjs(draft.startAt).format('YYYY.MM.DD HH:mm')+' → 달력' :
+          const description=needsTime ? (item.suggestedDate ? dayjs(item.suggestedDate).format('M월 D일')+' · 시간 확인 필요' : '날짜·시간 입력') :
+            draft.kind==='schedule' ? dayjs(draft.startAt).format('M월 D일 (ddd) HH:mm')+' → 달력' :
             draft.kind==='memo' ? '저장된 메모' : '앱별 기록에만 유지';
           return <View key={draft.id} style={narrow ? { gap:4 } : styles.row}>
             <View style={[styles.row,!narrow && styles.flex]}>
@@ -153,7 +153,7 @@ export function ReviewSheet({ items, visible, onDismiss, refresh, example=false 
                 <Ionicons name={draft.checked && !needsTime ? 'checkbox' : 'square-outline'} size={26} color={colors.primary} />
               </Pressable>
               <Pressable disabled={busy} accessibilityRole="button" accessibilityHint="제목과 날짜 수정" style={[styles.flex,{minHeight:48}]} onPress={openEditor}>
-                <Text style={[s.body,{color:colors.text,fontWeight:'700'}]}>{draft.title}</Text>
+                <Text style={[s.body,{color:draft.checked || needsTime ? colors.text : colors.textSecondary,fontWeight:'700'}]}>{draft.title}</Text>
                 <Notice>{item.sourceApp} · {description}</Notice>
               </Pressable>
             </View>

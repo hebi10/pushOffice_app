@@ -26,6 +26,7 @@ export default function SettingsScreen() {
     }, []);
     const [tileEnabled, setTileEnabled] = useState<boolean | null>(null);
     const [suggestions, setSuggestions] = useState<NotificationSuggestion[]>([]);
+    const [choosingTheme, setChoosingTheme] = useState(false);
     const [editingTime, setEditingTime] = useState(false);
     const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
     const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
@@ -116,9 +117,14 @@ export default function SettingsScreen() {
         >
           <ScreenIntro title="설정" compact />
           <SettingsGroup title="화면 및 접근성" icon="color-palette-outline">
-                <SettingsChoiceRow icon="phone-portrait-outline" title="시스템 테마" selected={settings.themeMode === 'system'} onPress={() => { void save({ themeMode: 'system' }); }} />
-                <SettingsChoiceRow icon="sunny-outline" title="밝은 테마" selected={settings.themeMode === 'light'} onPress={() => { void save({ themeMode: 'light' }); }} />
-                <SettingsChoiceRow icon="moon-outline" title="어두운 테마" selected={settings.themeMode === 'dark'} onPress={() => { void save({ themeMode: 'dark' }); }} />
+            <SettingsActionRow icon="contrast-outline" title="테마 설정"
+              status={settings.themeMode === 'system' ? '시스템 설정' : settings.themeMode === 'light' ? '밝게' : '어둡게'}
+              expanded={choosingTheme} onPress={() => setChoosingTheme(value => !value)} />
+            {choosingTheme && <View accessibilityRole="radiogroup">
+                <SettingsChoiceRow icon="phone-portrait-outline" title="시스템 테마" selected={settings.themeMode === 'system'} onPress={() => { void save({ themeMode: 'system' }).then(ok => { if (ok) setChoosingTheme(false); }); }} />
+                <SettingsChoiceRow icon="sunny-outline" title="밝은 테마" selected={settings.themeMode === 'light'} onPress={() => { void save({ themeMode: 'light' }).then(ok => { if (ok) setChoosingTheme(false); }); }} />
+                <SettingsChoiceRow icon="moon-outline" title="어두운 테마" selected={settings.themeMode === 'dark'} onPress={() => { void save({ themeMode: 'dark' }).then(ok => { if (ok) setChoosingTheme(false); }); }} />
+            </View>}
             <SettingsActionRow icon="text-outline" title="폰트 및 글자 크기"
               description="기기에서 설정한 글자 모양과 크기를 사용합니다."
               onPress={() => { void Linking.sendIntent('android.settings.DISPLAY_SETTINGS').catch(e => showError(e, '화면 설정을 열 수 없습니다.')); }} />

@@ -14,8 +14,10 @@ test('The shared mark is accessible in both themes', () => {
 
 test('Home uses neutral selected actions and a keyboard-accessible filter', () => {
   const code = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
-  assert.ok(code.includes("colors.onPrimary"), "colors.onPrimary");
-  assert.ok(code.includes("accessibilityState={{selected:"), "accessibilityState={{selected:");
+  assert.ok(code.includes('<InboxControls'));
+  const filters = read('src/features/inbox/InboxUI.tsx');
+  assert.ok(filters.includes("colors.onPrimary"), "colors.onPrimary");
+  assert.ok(filters.includes("accessibilityState={{selected:"), "accessibilityState={{selected:");
   assert.ok(code.includes("앱별 필터"), "앱별 필터");
 });
 

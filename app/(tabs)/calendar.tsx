@@ -164,30 +164,35 @@ export default function CalendarScreen() {
       contentContainerStyle={[s.content,{maxWidth:layout.contentMaxWidth}]}
       refreshControl={<RefreshControl refreshing={schedules.isRefetching} onRefresh={() => { void schedules.refetch(); google.refresh(); }} />}
     >
-      <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',justifyContent:'space-between'}}>
-        <ScreenIntro title="달력" compact />
-        <TouchableOpacity accessibilityRole="button" onPress={() => router.navigate('/(tabs)/my')}
-          style={{minHeight:48,justifyContent:'center'}}>
-          <Text style={{color:google.connected ? (isDark ? '#94BBFF' : '#235ABA') : colors.textSecondary}}>
-            {google.connected ? 'Google 연동됨' : 'Google 연결'}
-          </Text>
+      <View style={styles.calendarActions}>
+        <View style={styles.searchAction}><ScreenIntro title="달력" compact /></View>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={google.connected ? 'Google 연동됨, 연결 관리' : 'Google 연결'}
+          onPress={() => router.navigate('/(tabs)/my')} style={styles.googleAction}>
+          <View style={[styles.connectionBadge, {backgroundColor:google.connected ? (isDark ? '#1F3047' : '#EDF4FF') : colors.inputBackground}]}>
+            <Ionicons name={google.connected ? 'checkmark-circle' : 'link-outline'} size={16}
+              color={google.connected ? (isDark ? '#94BBFF' : '#235ABA') : colors.textSecondary} />
+            <Text style={[s.subtitle,{flexShrink:1,fontWeight:'600',color:google.connected ? (isDark ? '#94BBFF' : '#235ABA') : colors.textSecondary}]}>
+              {google.connected ? 'Google 연동됨' : 'Google 연결'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="전체 일정 검색" style={styles.weekNav} onPress={() => router.push('/schedule-search')}>
+          <Ionicons name="search-outline" size={23} color={colors.text} />
         </TouchableOpacity>
       </View>
       {google.message ? <Text style={{color:colors.textSecondary}}>{google.message}</Text> : null}
-      <View style={styles.calendarActions}>
-        <View style={styles.searchAction}><AssistantButton label="전체 일정 검색" icon="search-outline" secondary onPress={() => router.push('/schedule-search')} /></View>
+      <View style={[styles.calendarActions, layout.narrow && styles.selectionStack]}>
+        <View accessibilityRole="radiogroup" style={[styles.modeRow,{backgroundColor:colors.inputBackground}]}>
+          {(['month', 'week'] as const).map(value => (
+            <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value }}
+              accessibilityLabel={value === 'month' ? '월간 일정' : '주간 일정'}
+              onPress={() => { setMode(value); setCalendarRevision(n => n+1); }}
+              style={[styles.modeChoice,{backgroundColor: mode === value ? colors.surface : colors.inputBackground}]}>
+              <Text style={[s.body,{color:mode===value?colors.text:colors.textSecondary,fontWeight:mode===value?'700':'500'}]}>{value==='month'?'월간':'주간'}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
         <AssistantButton label="오늘" icon="today-outline" secondary onPress={goToday} />
-      </View>
-      <View accessibilityRole="radiogroup" style={styles.modeRow}>
-        {(['month', 'week'] as const).map(value => (
-          <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value }}
-            accessibilityLabel={value === 'month' ? '월간 일정' : '주간 일정'}
-            onPress={() => { setMode(value); setCalendarRevision(n => n+1); }}
-            style={[styles.modeChoice,{borderColor: mode === value ? colors.primary : colors.inputBorder,
-              backgroundColor: mode === value ? colors.primaryLight : colors.surface}]}>
-            <Text style={[s.body,{color:colors.text,fontWeight:mode===value?'700':'400'}]}>{value==='month'?'월간':'주간'}</Text>
-          </TouchableOpacity>
-        ))}
       </View>
       <View style={[styles.calendarPanels, layout.twoPane && styles.calendarPanelsWide]}
         onLayout={event => { panelsTop.current = event.nativeEvent.layout.y; }}>
@@ -325,8 +330,10 @@ const styles = StyleSheet.create({
   calendarPane: { flex:1,minWidth:0 },
   calendarActions: { flexDirection: 'row', alignItems: 'center', gap: uiSpacing.xs },
   searchAction: { flex: 1, minWidth: 0 },
-  modeRow: { flexDirection: 'row', gap: uiSpacing.xs },
-  modeChoice: { flex:1, minHeight: uiSizes.touchMinHeight, justifyContent:'center', alignItems:'center', borderWidth:uiSizes.borderWidth, borderRadius:uiRadii.field, padding:uiSpacing.xs },
+  googleAction: { minHeight:uiSizes.touchMinHeight, maxWidth:'54%', justifyContent:'center' },
+  connectionBadge: { flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:12,paddingVertical:6,borderRadius:24 },
+  modeRow: { flexGrow:1,flexBasis:160,flexDirection:'row',padding:4,borderRadius:uiRadii.card },
+  modeChoice: { flex:1, minHeight: uiSizes.touchMinHeight, justifyContent:'center', alignItems:'center', borderRadius:uiRadii.field, padding:uiSpacing.xs },
   weekPanel: { padding: uiSpacing.xs, gap: uiSpacing.xxs },
   weekHeader: { flexDirection:'row',alignItems:'center',gap:uiSpacing.xxs },
   weekNav: { minWidth:uiSizes.touchMinHeight,minHeight:uiSizes.touchMinHeight,alignItems:'center',justifyContent:'center' },

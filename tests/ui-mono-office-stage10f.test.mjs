@@ -16,7 +16,8 @@ const widgets = read('modules/push-office-native/android/src/main/java/expo/modu
 
 test('10-F retains all schedule actions and inbox consent', () => {
   for (const [file, required] of [
-    [home, ['ReviewSheet', 'PlayUpdateDialog', 'PushOfficeNative.openQuickEntry()', '일정 후보', '메모 후보']],
+    [home, ['ReviewSheet', 'PlayUpdateDialog', 'PushOfficeNative.openQuickEntry()', '<InboxControls']],
+    [read('src/features/inbox/InboxUI.tsx'), ['일정 후보', '메모 후보']],
     [calendar, ['markingType="multi-dot"', 'onDayPress={date => setSelected(date.dateString)}', 'title="해당 날짜의 일정"', 'schedules.isError']],
     [settings, ['saveAssistantSettings(patch)', 'InboxSettings', 'PushOfficeNative.requestPinWidget(kind)']],
     [detail, ['await update.mutateAsync', 'remove.mutateAsync(id)', "visible={pendingDialog === 'delete'}", "visible={pendingDialog === 'repeat'}", 'PushOfficeNative.snoozeSchedule(id, 10)']],

@@ -409,6 +409,7 @@ time.sleep(12)
 if find("일정 빠르게 추가") is None:
     raise RuntimeError("Home tab was not restored before dark-mode capture")
 tap("설정", bottom=True)
+tap("테마 설정", scroll=True)
 tap("어두운 테마", scroll=True)
 time.sleep(6)
 tap("알림 접근 권한", scroll=True)

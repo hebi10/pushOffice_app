@@ -10,6 +10,29 @@ import type { InboxItem, InboxKind } from './native';
 
 export const labels = { schedule: '일정', memo: '메모', ignore: '무시' };
 
+const filters = { all:'전체', schedule:'일정 후보', memo:'메모 후보' };
+export type Filter = keyof typeof filters;
+
+export function InboxControls({filter,setFilter,count,onReview,example=false}: {
+  filter: Filter; setFilter: (value: Filter)=>void; count: number; onReview: ()=>void; example?: boolean;
+}) {
+  const {colors}=useTheme();
+  return <>
+    <AssistantButton label={example && filter==='all' ? `예시 알림 ${count}건 정리` : `${filter==='all' ? '미정리 알림' : filters[filter]} ${count}건 한 번에 정리`}
+      icon="sparkles-outline" disabled={!count} onPress={onReview} />
+    <View style={styles.wrap}>
+      {(Object.keys(filters) as Filter[]).map(key=>
+        <Pressable key={key} accessibilityRole="button" accessibilityState={{selected:filter===key}}
+          onPress={()=>setFilter(key)}
+          style={[styles.touch,{paddingHorizontal:12,borderRadius:24,borderWidth:1,
+            borderColor:filter===key ? colors.primary : colors.surfaceBorder,
+            backgroundColor:filter===key ? colors.primary : colors.surface}]}>
+          <Text style={[s.body,{fontWeight:'600',color:filter===key ? colors.onPrimary : colors.textSecondary}]}>{filters[key]}</Text>
+        </Pressable>)}
+    </View>
+  </>;
+}
+
 export function IconButton({ name, label, onPress }: {
   name: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void;
 }) {
@@ -85,7 +108,7 @@ export function NotificationCard({item, onPress}: {item: InboxItem; onPress: () 
     style={[styles.card, {backgroundColor:colors.surface, borderColor:colors.surfaceBorder}]}>
     <View style={styles.row}>
       <AppLabel item={item} detail />
-      <Text style={[s.caption,{color:colors.textSecondary}]}>
+      <Text style={[s.caption,{fontSize:13,color:colors.textSecondary}]}>
         {dayjs(item.receivedAt).format(dayjs().isSame(item.receivedAt, 'day') ? 'A h:mm' : 'M월 D일')}
       </Text>
     </View>

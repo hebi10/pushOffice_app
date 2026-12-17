@@ -32,7 +32,7 @@ export const uiSizes = {
 
 export const uiTypography = {
   brand: { fontFamily: APP_FONT_FAMILY, fontSize: 18, lineHeight: 24, fontWeight: '700' as const },
-  screenTitle: { fontFamily: APP_FONT_FAMILY, fontSize: 25, lineHeight: 32, fontWeight: '800' as const },
+  screenTitle: { fontFamily: APP_FONT_FAMILY, fontSize: 25, lineHeight: 32, fontWeight: '700' as const },
   dialogTitle: { fontFamily: APP_FONT_FAMILY, fontSize: 20, lineHeight: 28, fontWeight: '700' as const },
   sectionTitle: { fontFamily: APP_FONT_FAMILY, fontSize: 17, lineHeight: 23, fontWeight: '700' as const },
   body: { fontFamily: APP_FONT_FAMILY, fontSize: 15, lineHeight: 23 },

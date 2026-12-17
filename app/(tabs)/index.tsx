@@ -1,20 +1,17 @@
 import { router, useNavigation } from 'expo-router';
 import React, { useEffect, useLayoutEffect, useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import { AssistantButton, AssistantCard, assistantStyles as s } from '@/src/components/AssistantUI';
 import { PushOfficeNative } from '@/modules/push-office-native';
 import { showError } from '@/src/components/ui/toast';
 import { InboxPreview } from '@/src/features/inbox/InboxPreview';
 import { useTheme } from '@/src/contexts/ThemeContext';
-import { IconButton, LoadState, NotificationCard, Notice, Sheet, styles } from '@/src/features/inbox/InboxUI';
+import { type Filter, IconButton, InboxControls, LoadState, NotificationCard, Notice, Sheet, styles } from '@/src/features/inbox/InboxUI';
 import { ReviewSheet } from '@/src/features/inbox/ReviewSheet';
 import { useInbox } from '@/src/features/inbox/useInbox';
 import type { InboxItem } from '@/src/features/inbox/native';
 import { PlayUpdateDialog } from '@/src/features/playUpdate/PlayUpdateDialog';
 import { useSchedules } from '@/src/features/schedules';
-
-const filters = { all:'전체', schedule:'일정 후보', memo:'메모 후보' };
-type Filter = keyof typeof filters;
 
 export default function HomeScreen() {
   const { colors } = useTheme();
@@ -65,18 +62,7 @@ export default function HomeScreen() {
     <FlatList style={{backgroundColor:colors.background}} contentContainerStyle={s.content} data={shown}
       keyExtractor={row=>row.id} refreshing={refreshing} onRefresh={refresh}
       ListHeaderComponent={enabled ? <View style={styles.stack}>
-        <AssistantButton label={(filter==='all' ? '미정리 알림' : filters[filter])+' '+shown.length+'건 한 번에 정리'}
-          icon="checkmark-done" disabled={!shown.length} onPress={()=>setReview(shown)} />
-        <View style={styles.wrap}>
-          {(Object.keys(filters) as Filter[]).map(key=>
-            <Pressable key={key} accessibilityRole="button" accessibilityState={{selected:filter===key}}
-              onPress={()=>setFilter(key)}
-              style={[styles.touch,{paddingHorizontal:12,borderRadius:24,borderWidth:1,
-                borderColor:filter===key ? colors.primary : colors.surfaceBorder,
-                backgroundColor:filter===key ? colors.primary : colors.surface}]}>
-              <Text style={[s.body,{fontWeight:'600',color:filter===key ? colors.onPrimary : colors.textSecondary}]}>{filters[key]}</Text>
-            </Pressable>)}
-        </View>
+        <InboxControls filter={filter} setFilter={setFilter} count={shown.length} onReview={()=>setReview(shown)} />
         {source && <AssistantButton label={(names.get(source) ?? source)+' 필터 해제'} icon="close" secondary onPress={()=>setSource(null)} />}
       </View> : null}
       renderItem={({item})=><NotificationCard item={item} onPress={()=>setReview([item])} />}

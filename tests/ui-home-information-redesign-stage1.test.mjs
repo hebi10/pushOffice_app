@@ -9,8 +9,10 @@ const verify = read('tools/ui/verify_captures.py');
 test('Home defaults to pending only', () => {
   const code = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   assert.ok(code.includes("state==='pending'"), "state==='pending'");
-  assert.ok(code.includes("일정 후보"), "일정 후보");
-  assert.ok(code.includes("메모 후보"), "메모 후보");
+  assert.ok(code.includes('<InboxControls filter={filter}'));
+  const controls = read('src/features/inbox/InboxUI.tsx');
+  assert.ok(controls.includes("일정 후보"), "일정 후보");
+  assert.ok(controls.includes("메모 후보"), "메모 후보");
 });
 
 test('Recording is opt-in within the native editor', () => {
