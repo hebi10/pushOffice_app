@@ -78,7 +78,7 @@ export function InboxSettings() {
   const targets = visibleApps.map(app=>app.packageName);
   const selected = new Set(draft?.packages);
   const selectedHere = targets.filter(pkg=>selected.has(pkg)).length;
-  const filtering = !!query.trim();
+  const filtering = panel==='apps' && !!query.trim();
   const needsApp = panel==='apps' && draft?.enabled && !selected.size;
   const selectPackages = (packages:string[], add:boolean) => {
     if (lock.current) return;
@@ -104,10 +104,17 @@ export function InboxSettings() {
       <SettingsActionRow icon="filter-outline" title={titles.keywords} status={settings.keywords.length+'개'} onPress={()=>show('keywords')} />
       <SettingsActionRow icon="time-outline" title={titles.days} status={settings.days+'일'} onPress={()=>show('days')} />
     </>}
-    {panel && draft && <Sheet title={titles[panel]} visible={!!data} busy={busy} onDismiss={()=>setPanel(null)}
+    {panel && draft && <Sheet title={filtering ? '' : titles[panel]} visible={!!data} busy={busy} onDismiss={()=>setPanel(null)}
+      search={panel==='apps' && <AssistantTextField label="앱 검색" hideLabel value={query} onChangeText={setQuery}
+        autoCapitalize="none" editable={!busy} placeholder="앱 이름 또는 패키지 검색" />}
       footer={<View style={{gap:8}}>
         {panel==='apps' && !!apps?.length && <View style={[styles.wrap, {justifyContent:'space-between'}]}>
-          <Text accessibilityLiveRegion="polite" style={[s.subtitle, {color:colors.text}]}>총 {selected.size}개 선택</Text>
+          <View>
+            <Text accessibilityLiveRegion="polite" style={[s.subtitle, {color:colors.text}]}>총 {selected.size}개 선택</Text>
+            {filtering && !!targets.length && <Text accessibilityLiveRegion="polite" style={[s.caption, {color:colors.textSecondary}]}>
+              검색 결과 {targets.length}개 중 {selectedHere}개 선택
+            </Text>}
+          </View>
           <View style={styles.wrap}>
             <SelectionAction label={filtering ? '결과 선택' : '전체 선택'} disabled={busy || selectedHere===targets.length}
               onPress={()=>selectPackages(targets, true)} />
@@ -122,9 +129,8 @@ export function InboxSettings() {
           icon={panel==='access'?'open-outline':'checkmark'} onPress={()=>void save()} />
       </View>}>
       {panel==='apps' && <>
-        <AssistantTextField label="앱 검색" value={query} onChangeText={setQuery} editable={!busy} placeholder="앱 이름 또는 패키지" />
-        {filtering && !!apps?.length ? <Notice>{targets.length ? '검색 결과 '+targets.length+'개 중 '+selectedHere+'개 선택' : '검색 결과가 없어요.'}</Notice> :
-          <Notice>{active?'저장하면 다음 알림부터 적용돼요.':'저장한 뒤 알림 수집을 켜 주세요.'}</Notice>}
+        {filtering && !!apps?.length && !targets.length && <Notice>검색 결과가 없어요.</Notice>}
+        {!filtering && <Notice>{active?'저장하면 다음 알림부터 적용돼요.':'저장한 뒤 알림 수집을 켜 주세요.'}</Notice>}
         {!apps && !problem && <Notice>앱을 불러오고 있어요.</Notice>}
         {apps && !apps.length && <Notice>선택할 수 있는 앱이 없어요.</Notice>}
         {visibleApps.map(({name,packageName})=><SettingsToggleRow key={packageName} icon="apps-outline"

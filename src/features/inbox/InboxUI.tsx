@@ -42,7 +42,8 @@ export function IconButton({ name, label, onPress }: {
   </Pressable>;
 }
 
-export function Sheet({ title, children, onDismiss, footer, busy, visible = true }: {
+export function Sheet({ title, search, children, onDismiss, footer, busy, visible = true }: {
+  search?: React.ReactNode;
   title: string; children: React.ReactNode; onDismiss: () => void; footer?: React.ReactNode; busy?: boolean; visible?: boolean;
 }) {
   const { colors } = useTheme();
@@ -53,8 +54,11 @@ export function Sheet({ title, children, onDismiss, footer, busy, visible = true
       style={[styles.overlay, { paddingTop: insets.top + 8 }]}>
       <Pressable style={StyleSheet.absoluteFill} importantForAccessibility="no" onPress={close} />
       <View accessibilityViewIsModal style={[styles.panel, { backgroundColor: colors.surface, paddingBottom: Math.max(16, insets.bottom) }]}>
-        <View style={styles.row}>
-          <Text accessibilityRole="header" style={[uiTypography.dialogTitle, styles.flex, { color: colors.text }]}>{title}</Text>
+        <View style={[styles.row, !!search && {alignItems:'flex-start'}]}>
+          <View style={[styles.flex, styles.stack]}>
+            {!!title && <Text accessibilityRole="header" style={[uiTypography.dialogTitle, { color: colors.text }, !!search && {paddingTop:10}]}>{title}</Text>}
+            {search}
+          </View>
           <IconButton name="close-outline" label="닫기" onPress={close} />
         </View>
         <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.stack} keyboardShouldPersistTaps="handled">

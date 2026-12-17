@@ -91,6 +91,10 @@ def check_picker():
     tap("결과 해제")
     remaining = f"총 {total - 1}개 선택"
     capture("06d-picker-filtered", remaining)
+    tree = ET.fromstring(adb("exec-out", "cat", "/sdcard/po2.xml"))
+    if not any(node.get("package") == APP and node.get("class") == "android.widget.Switch"
+               and node.get("checked") == "false" for node in tree.iter("node")):
+        raise RuntimeError("The unchecked search result must be visible above the keyboard")
     tap("저장")
     tap(picker)
     locate(remaining)
