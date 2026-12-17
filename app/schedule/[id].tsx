@@ -14,11 +14,11 @@ import { AssistantButton, AssistantCard, AssistantTextField, SettingRow, assista
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { useScheduleDetail, useUpdateSchedule, useDeleteSchedule, useSetScheduleCompleted } from '@/src/features/schedules';
 import { PushOfficeNative, isPushOfficeNativeAvailable } from '@/modules/push-office-native';
-import { toNativeSchedule } from '@/src/features/schedules/scheduleCodec';
+import { refreshDraft, toNativeSchedule } from '@/src/features/schedules/scheduleCodec';
 import { describeScheduleConflicts } from '@/src/features/schedules/scheduleConflictPresentation';
 import { dayjs } from '@/src/lib/time';
 import { showError, showToast, showNotice, confirmAction } from '@/src/components/ui/toast';
-import type { RepeatType } from '@/src/types';
+import type { RepeatType, ScheduleDoc } from '@/src/types';
 import { isSafeMeetingUrl, normalizeScheduleExtras } from '@/src/features/schedules/scheduleExtras';
 import { normalizeScheduleCategory, scheduleCategoryLabel, type ScheduleCategory } from '@/src/features/schedules/scheduleCategories.mjs';
 import { ScheduleCategoryOptions } from '@/src/components/schedule/ScheduleCategoryOptions';
@@ -32,6 +32,13 @@ LocaleConfig.locales.ko = {
   today: '오늘',
 };
 LocaleConfig.defaultLocale = 'ko';
+
+function editableValues(row: ScheduleDoc) {
+  return JSON.stringify([row.title, dayjs(row.startAt.toDate()).format('YYYY-MM-DD'),
+    dayjs(row.startAt.toDate()).format('HH:mm'), row.endAt ? dayjs(row.endAt.toDate()).format('YYYY-MM-DD HH:mm') : '',
+    row.location ?? '', row.meetingUrl ?? '', row.notes ?? '', row.category ?? null,
+    !!row.isAllDay, row.notificationEnabled, normalizeReminderOffsets(row.reminderOffsets), row.repeatType]);
+}
 
 export default function ScheduleDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -63,9 +70,16 @@ export default function ScheduleDetail() {
   const [pendingDialog, setPendingDialog] = useState<'repeat' | 'delete' | 'invalid-time' | 'completion' | null>(null);
   const [pickerTarget, setPickerTarget] = useState<'start' | 'end'>('start');
 
+  const [base, setBase] = useState<ScheduleDoc | null>(null);
+  const dirty = !!base && editableValues(base) !== JSON.stringify([title, date, time, end, location,
+    meetingUrl, notes, category, allDay, notification, reminderOffsets, repeat]);
+  const conflict = !!base && !!detail.data && base.id === id && base.updatedAt.toMillis() !== detail.data.updatedAt.toMillis() && dirty;
+
   useEffect(() => {
     const record = detail.data;
-    if (!record) return;
+    if (!record || record.id !== id) return;
+    if (!refreshDraft(base?.id === id, base?.updatedAt.toMillis() === record.updatedAt.toMillis(), dirty)) return;
+    setBase(record);
     setTitle(record.title);
     setDate(dayjs(record.startAt.toDate()).format('YYYY-MM-DD'));
     setTime(dayjs(record.startAt.toDate()).format('HH:mm'));
@@ -78,7 +92,7 @@ export default function ScheduleDetail() {
     setNotification(record.notificationEnabled);
     setReminderOffsets(normalizeReminderOffsets(record.reminderOffsets));
     setRepeat(record.repeatType);
-  }, [detail.data]);
+  }, [detail.data, base, id, dirty]);
 
   const parse = (value: string) => {
     if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(value)) {
@@ -93,6 +107,10 @@ export default function ScheduleDetail() {
 
   const save = async () => {
     if (checkingConflict.current || update.isPending || !detail.data) return;
+    if (!base || base.id !== id || conflict) {
+      showNotice('일정 변경 확인', '다른 화면에서 변경된 일정입니다. 수정 내용을 확인하고 최신 일정을 다시 불러와 주세요.');
+      return;
+    }
     checkingConflict.current = true;
     setChecking(true);
     try {
@@ -100,7 +118,7 @@ export default function ScheduleDetail() {
       const finish = end.trim() ? parse(end.trim()) : null;
       const extras = normalizeScheduleExtras({ location, meetingUrl, notes });
       const data = {
-        title, startAt: Timestamp.fromDate(start),
+        updatedAt: base.updatedAt, title, startAt: Timestamp.fromDate(start),
         endAt: finish ? Timestamp.fromDate(finish) : null,
         isAllDay: allDay, repeatType: repeat, notificationEnabled: notification,
         ...extras, category: normalizeScheduleCategory(category),
@@ -109,6 +127,7 @@ export default function ScheduleDetail() {
       const commit = async () => {
         try {
           const result = await update.mutateAsync({ id, data });
+          setBase(previous => previous?.id === id ? { ...previous, ...data, updatedAt: Timestamp.fromMillis(result.savedAt) } : previous);
           if (!result.alarmsReady || !result.widgetsReady) {
             showNotice('일정 수정 완료', '일정은 수정했습니다. 설정에서 알림 예약 및 위젯을 다시 확인해 주세요.');
           } else showToast('일정을 수정했습니다.');
@@ -212,6 +231,10 @@ export default function ScheduleDetail() {
         keyboardShouldPersistTaps="handled"
       >
         <ScreenIntro title="일정 관리" compact />
+        {conflict ? <>
+          <Text accessibilityRole="alert" style={[s.body, {color:colors.text}]}>저장된 일정이 변경되었습니다. 작성 중인 내용은 유지했습니다.</Text>
+          <AssistantButton label="수정 내용 버리고 최신 일정 불러오기" secondary onPress={() => setBase(null)} />
+        </> : null}
         {!!detail.data.excludedStarts?.length ? (
           <Text style={[s.caption, { color: colors.textSecondary }]}>
             {'개별 변경·삭제된 회차 ' + detail.data.excludedStarts.length + '건. 기존 제외 회차를 보존하기 위해 반복 기준일과 주기 변경은 제한됩니다. 분리된 독립 일정은 별도로 관리합니다.'}
@@ -228,7 +251,7 @@ export default function ScheduleDetail() {
           ) : null}
           <View style={styles.overviewStatusRow}>
             <Text style={[styles.overviewMeta, { color: colors.textSecondary }]}>
-              {repeat === 'monthly' ? '매월 반복' : repeat === 'yearly' ? '매년 반복' : '반복 없음'}
+              {repeat === 'daily' ? '매일 반복' : repeat === 'weekly' ? '매주 반복' : repeat === 'monthly' ? '매월 반복' : repeat === 'yearly' ? '매년 반복' : '반복 없음'}
             </Text>
             <Text style={[styles.overviewMeta, { color: colors.textSecondary }]}>
               {completed ? '완료 · 알림 중지' : notification ? '알림 사용' : '알림 끔'}

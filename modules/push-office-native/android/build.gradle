@@ -14,13 +14,32 @@ android {
   }
   testOptions { unitTests.returnDefaultValues = true }
 }
+// Only the two historical debug probe jobs need the archived model runtime.
+def workflow = System.getenv('GITHUB_WORKFLOW_REF')?.split('@')?.first()
+def modelProbe = ['ai-model-android-emulator.yml', 'ai-model-android-real-inference.yml'].any {
+  workflow?.endsWith('/.github/workflows/' + it)
+}
 dependencies {
+  if (modelProbe) {
+    debugImplementation 'com.google.mlkit:genai-prompt:1.0.0-beta5'
+    debugImplementation 'com.google.ai.edge.litertlm:litertlm-android:0.19.1'
+  }
   implementation 'com.google.android.play:app-update:2.1.0'
-  implementation 'com.google.mlkit:genai-prompt:1.0.0-beta5'
-  implementation 'com.google.ai.edge.litertlm:litertlm-android:0.19.1'
+  implementation 'androidx.credentials:credentials:1.5.0'
+  implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+  implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+  implementation 'com.google.android.gms:play-services-auth:21.4.0'
   implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
   testImplementation 'junit:junit:4.13.2'
   androidTestImplementation 'androidx.test:runner:1.5.2'
   androidTestImplementation 'androidx.test:core:1.5.0'
   androidTestImplementation 'junit:junit:4.13.2'
+}
+
+// The rules-only build excludes the retired model runtime and its two inference probes.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+  if (!modelProbe || !name.contains('Debug')) {
+    exclude '**/NanoClient.kt', '**/AiModelRunner.kt', '**/AiModelDownloadStore.kt',
+      '**/AiModelsEmulatorProbeTest.kt', '**/AiModelAndroidRealInferenceTest.kt'
+  }
 }

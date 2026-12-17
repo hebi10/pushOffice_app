@@ -37,6 +37,15 @@ class CalendarCaptureTargetTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             exact_clickable_center(root,label,APP)
 
+    def test_inbox_review_opens_kind_not_checkbox_or_disabled_save(self):
+        root = ET.Element("hierarchy")
+        node(root, "항공편 탑승 수속 일정")
+        node(root, "항공편 탑승 수속 유형 변경", bounds="[480,400][620,496]")
+        node(root, "3건 저장 · 1건 무시", enabled="false")
+        self.assertEqual(exact_clickable_center(root, "항공편 탑승 수속 유형 변경", APP), (550, 448))
+        self.assertIsNone(exact_clickable_center(root, "항공편 탑승 수속", APP))
+        self.assertIsNone(exact_clickable_center(root, "3건 저장 · 1건 무시", APP))
+
     def test_compact_native_confirmation_swipe_stays_above_fixed_actions(self):
         root=ET.Element("hierarchy")
         scroll={"class":"android.widget.ScrollView","scrollable":"true"}

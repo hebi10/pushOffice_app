@@ -33,11 +33,11 @@ test('PO-UI-03 editor remains centered with keyboard-resizable bounded scroll an
   assert.match(editor, /session\.enterEditor\(\)/);
   assert.match(editor, /pairedButtons\(/);
   assert.match(editor, /sectionLabel\("음성 입력"/);
-  assert.match(editor, /sectionLabel\("기기 AI"/);
+  assert.doesNotMatch(editor, /sectionLabel\("기기 AI"/);
   assert.match(editor, /button\("내용 확인"\)/);
   assert.match(editor, /if\(voice\) status\.text=/);
   assert.doesNotMatch(editor, /if\(voice\) beginSpeech\(/);
-  assert.ok(editor.indexOf('button("내용 확인")') > editor.indexOf('sectionLabel("기기 AI"'));
+  assert.ok(editor.indexOf('button("내용 확인")') > editor.indexOf('sectionLabel("음성 입력"'));
 });
 
 test('PO-UI-03 confirmation groups labels, supports picker inputs and compares changes', () => {

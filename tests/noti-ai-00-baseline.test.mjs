@@ -9,6 +9,7 @@ const listener = read('modules/push-office-native/android/src/main/java/expo/mod
 const classifier = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/NotificationIntentPolicy.kt');
 const store = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/NotificationSuggestionStore.kt');
 const verifier = read('tools/qa/verify_noti_ai_00.py');
+const policy = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/InboxPolicy.kt');
 
 test('NOTI-AI-00 fixture is fixed, synthetic, balanced, and contains no real notification dump', () => {
   const lines = fixture.trimEnd().split('\n');
@@ -36,9 +37,10 @@ test('NOTI-AI-00 measures production Kotlin gate and parser, not a copied JavaSc
   assert.match(kotlin, /assertEquals\(60, cases\.size\)/);
   assert.match(kotlin, /reportFile\.writeText\(report, Charsets\.UTF_8\)/);
   assert.match(kotlin, /assertTrue\("Sensitive synthetic alert passed the pre-AI gate\."/);
-  // Preserve the original NOTI-AI-00 benchmark while NOTI-AI-01 routes live notifications
-  // through explicit three-way classification instead of the obsolete two-stage listener.
-  assert.match(listener, /NotificationIntentPolicy\.classify\(title, body, now\)/);
+  // The local inbox applies the production classifier only after mandatory filtering.
+  assert.match(listener, /InboxPolicy\.classify\(title, body, now\)/);
+  assert.match(policy, /NotificationIntentPolicy\.classify\(title, body, now\)/);
+  assert.match(policy, /NotificationSuggestionPolicy\.isSensitive\(title, body\)/);
   assert.match(classifier, /NotificationSuggestionPolicy\.isSensitive\(title, body\)/);
   assert.match(classifier, /ScheduleParser\.parse\(source, now\)/);
 });
@@ -48,7 +50,11 @@ test('NOTI-AI-00 keeps existing privacy, queue, opt-in and user approval guarant
     'private const val ENABLED = "enabled"', 'prefs(context).edit().clear().commit()']) {
     assert.ok(store.includes(word), word);
   }
-  assert.match(listener, /NotificationSuggestionStore\.enabled\(this\)/);
+  assert.match(listener, /val session = settings\.session \?: return/);
+  assert.match(listener, /settings\.allows\(sbn\.packageName, sbn\.postTime\)/);
+  assert.match(listener, /if \(!InboxPolicy\.accepts\(title, body, settings\.keywords\)\) return/);
+  assert.ok(listener.indexOf('settings.allows(') < listener.indexOf('Notification.EXTRA_TITLE'));
+  assert.ok(listener.indexOf('InboxPolicy.accepts(') < listener.indexOf('queue.offer('));
   assert.match(listener, /NotificationSuggestionStore\.accessGranted\(context\)/);
   assert.doesNotMatch(kotlin, /NotificationManager|NotificationListenerService|ScheduleStore\(/);
   assert.match(verifier, /fixtureSha256/);

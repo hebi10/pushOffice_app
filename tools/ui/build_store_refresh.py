@@ -11,14 +11,14 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 SLOTS = [
-    ("01-home-briefing.png", "22b-home-today-three.png", "오늘 일정과 브리핑을 한눈에", "홈에서 오늘 할 일과 다음 일정을 확인"),
+    ("01-inbox-apps.png", "01a-inbox-apps.png", "앱별로 모아 보는 알림", "선택한 앱에서 받은 알림을 한곳에서 확인"),
     ("02-calendar.png", "23c-calendar-today-three-list.png", "월간 일정을 더 쉽게", "날짜별 일정과 반복 일정을 한눈에"),
     ("03-quick-entry.png", "05-quick-entry.png", "텍스트·음성으로 빠른 일정 입력", "입력 방식을 선택하고 편하게 기록"),
     ("04-save-confirmation.png", "07c-native-confirmation-populated.png", "저장 전 일정 정보를 확인", "제목과 날짜·시간을 확인한 뒤 저장"),
     ("05-schedule-detail.png", "11-schedule-detail.png", "일정별 세부 설정도 간편하게", "시간·반복·알림·삭제를 한곳에서"),
-    ("06-notification-settings.png", "03c-settings-time-expanded.png", "내 생활에 맞는 알림 설정", "일정 알림과 아침 브리핑을 관리"),
-    ("07-ai-model-overview.png", "19a-ai-model-manager.png", "기기 AI 모델을 직접 관리", "지원 기기에서 모델 상태를 비교하고 확인"),
-    ("08-ai-model-details.png", "19b-ai-model-manager-lower.png", "원하는 AI 모델을 선택", "모델별 설치·테스트 기능을 확인"),
+    ("06-notification-settings.png", "03-settings.png", "알림 수집은 내 선택으로", "알림을 읽을 앱과 화면 설정을 직접 관리"),
+    ("07-memos.png", "01b-memos.png", "다시 볼 알림은 메모로", "저장한 메모를 검색하고 일정으로 전환"),
+    ("08-my.png", "01c-my.png", "내 일정과 메모를 한눈에", "마이에서 사용 기록과 연결 상태를 확인"),
 ]
 COLOR = "#23262B"
 BG = "#F7F8FA"
@@ -70,7 +70,7 @@ def poster(index: int, title: str, subtitle: str, source: Path, out: Path) -> di
     x, y = (1080 - inner_w) // 2, 329
     draw.rounded_rectangle((x-11, y-11, x+inner_w+10, y+inner_h+10), radius=31, fill=COLOR)
     image.paste(fitted, (x, y))
-    draw.text((540, 1891), "실제 Android 앱 화면 · 예시 일정", font=font(20), fill=SUB, anchor="mt")
+    draw.text((540, 1891), "실제 Android 앱 화면", font=font(20), fill=SUB, anchor="mt")
     out.parent.mkdir(parents=True, exist_ok=True)
     image.save(out, format="PNG", optimize=True)
     return {"name": out.name, "source": source.name, "source_sha256": sha(source),
@@ -81,8 +81,8 @@ def feature(icon: Path, out: Path) -> dict:
     background = Image.new("RGB", (1024, 500), BG)
     draw = ImageDraw.Draw(background)
     draw.text((66, 64), "Push Office", font=font(78, True), fill=COLOR, anchor="lt")
-    draw.text((68, 191), "일정과 브리핑을 한곳에서", font=font(40, True), fill=COLOR, anchor="lt")
-    draw.text((68, 286), "빠른 입력 · 달력 · 알림", font=font(27), fill=SUB, anchor="lt")
+    draw.text((68, 191), "알림을 일정과 메모로", font=font(40, True), fill=COLOR, anchor="lt")
+    draw.text((68, 286), "앱별 알림 · 달력 · 저장된 메모", font=font(27), fill=SUB, anchor="lt")
     with Image.open(icon) as mark:
         if mark.size != (512, 512):
             raise ValueError("Store icon must be 512×512")
@@ -103,6 +103,9 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     results, missing = [], []
     for index, (name, source_name, title, subtitle) in enumerate(SLOTS, 1):
+        # Exclude the entire preview flow and home screens with the QA-only entry button.
+        if source_name.startswith("19") or "home" in source_name:
+            raise ValueError("QA preview screens cannot be used in Play graphics: " + source_name)
         path = args.captures / source_name
         if not path.is_file():
             missing.append(source_name)

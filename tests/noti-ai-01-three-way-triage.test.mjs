@@ -9,15 +9,26 @@ const classifier = read('modules/push-office-native/android/src/main/java/expo/m
 const activity = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt');
 const settings = read('app/(tabs)/settings.tsx');
 const ts = read('modules/push-office-native/index.ts');
+const inbox = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/InboxStore.kt');
+const inboxSettings = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/InboxSettings.kt');
+const review = read('src/features/inbox/ReviewSheet.tsx');
 const cases = read('modules/push-office-native/android/src/test/resources/noti-ai-01-triage-cases.tsv');
 
 test('NOTI-AI-01 retains real notification listener, opt-in, no background AI and bounded records', () => {
-  for (const symbol of ['NotificationSuggestionStore.enabled(this)', 'NotificationSuggestionStore.enabled(context)',
-    'NotificationSuggestionStore.accessGranted(context)', 'NotificationIntentPolicy.classify(title, body, now)',
-    'if (decision.triage == NotificationTriage.DISCARD) continue',
-    'NotificationSuggestionStore.add(context, NotificationSuggestion(']) {
+  for (const symbol of ['InboxSettings.read(this)', 'InboxSettings.read(context).session != item.session',
+    'NotificationSuggestionStore.accessGranted(context)', 'InboxPolicy.classify(title, body, now)',
+    'InboxPolicy.accepts(title, body, settings.keywords)', 'InboxStore.capture(context, item.session']) {
     assert.ok(listener.includes(symbol), symbol);
   }
+  const capture = inbox.slice(inbox.indexOf('fun capture('), inbox.indexOf('private fun Cursor.row'));
+  assert.match(capture, /settings\.session != session/);
+  assert.match(capture, /!settings\.allows\(pkg, receivedAt\)/);
+  assert.match(capture, /!InboxPolicy\.accepts\(title, body, settings\.keywords\)/);
+  assert.match(capture, /!NotificationSuggestionStore\.accessGranted\(context\)/);
+  assert.doesNotMatch(capture, /createEvent|insertFromInbox|ScheduleRuntime|inbox_memos/);
+  assert.match(inboxSettings, /days in setOf\(7, 14, 30\)/);
+  assert.match(inboxSettings, /db\.delete\("inbox_items", "receivedAt<=\?"/);
+  assert.doesNotMatch(inboxSettings, /db\.delete\("(inbox_memos|schedules)"/);
   assert.doesNotMatch(listener, /NanoClient\.parse|AiModelRunner\.parse|http(s)?:\/\/|ScheduleRuntime\.save/);
   for (const symbol of ['private const val LIMIT = 24', 'private const val RETAIN_MS = 48L',
     'prefs(context).edit().clear().commit()', 'require(accessGranted(context))',
@@ -57,11 +68,14 @@ test('NOTI-AI-01 requires manual review for incomplete candidates and preserves 
   assert.match(activity, /ScheduleSerial\.withLock/);
   assert.match(activity, /ScheduleRuntime\.save\(this,draft\)/);
   assert.match(activity, /if \(suggestionId != null\) NotificationSuggestionStore\.dismiss\(this, suggestionId\)/);
-  assert.match(settings, /item\.triage === 'needs_confirmation' \|\| item\.startAt === null/);
-  assert.match(settings, /'날짜·시간 확인 필요 · 임의의 시각을 저장하지 않습니다\.'/);
-  assert.match(settings, /item\.triage === 'confirmed_candidate' && item\.startAt !== null && item\.analysis === 'local_rules'/);
-  assert.match(settings, /item\.triage === 'needs_confirmation' \? '날짜·시간 확인' : '검토 후 저장'/);
-  assert.match(settings, /label="거절 · 삭제"/);
+  assert.match(settings, /reviewSuggestion\(item\.id\)/);
+  assert.match(settings, /dismissSuggestion\(item\.id\)/);
+  assert.doesNotMatch(settings, /refineNotificationSuggestion/);
+  assert.match(review, /Inbox\.confirm\(rows\)/);
+  assert.match(review, /selectedChoices\(drafts,/);
+  assert.match(review, /needsTime/);
+  assert.match(inbox, /ScheduleOccurrences\.epoch\(choice\["startAt"\]\)/);
+  assert.match(inbox, /require\(startAt > now/);
   assert.doesNotMatch(settings, /new Date\(item\.startAt\s*\|\|\s*0\)/);
 });
 

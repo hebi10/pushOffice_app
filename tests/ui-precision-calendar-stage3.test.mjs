@@ -9,7 +9,7 @@ const card = read('src/components/AssistantUI.tsx');
 const item = read('src/components/ScheduleItem.tsx');
 
 test('precision stage 3 uses a compact calendar intro without changing other screens', () => {
-  assert.match(calendar, /<ScreenIntro title="캘린더" compact \/>/);
+  assert.match(calendar, /<ScreenIntro title="달력" compact \/>/);
   assert.doesNotMatch(calendar, /eyebrow="날짜별 일정"/);
   assert.doesNotMatch(calendar, /artwork=\{require\(/);
   assert.match(intro, /compact = false/);
@@ -32,17 +32,17 @@ test('precision stage 3 reduces calendar week gaps while preserving month/date n
   assert.match(calendar, /monthFormat="yyyy년 M월"/);
 });
 
-test('precision stage 3 keeps genuine 1 to 3 event dots, count, selection and theme contrast', () => {
+test('precision stage 3 keeps genuine source dots, count, selection and theme contrast', () => {
   assert.match(calendar, /useMonthSchedules\(month\.year, month\.month, mode === 'month'\)/);
-  assert.match(calendar, /Math\.min\(count, 3\)/);
-  assert.match(calendar, /color: dotColors\[index\]/);
-  assert.match(calendar, /selectedDotColor: colors\.onPrimary/);
+  assert.match(calendar, /Array\.from\(kinds/);
+  assert.match(calendar, /color: key === 'google'/);
+  assert.match(calendar, /selectedDotColor: key === 'google' \? '#649BFF' : colors\.onPrimary/);
   assert.match(calendar, /markingType="multi-dot"/);
   assert.match(calendar, /selectedColor: colors\.primary/);
   assert.match(calendar, /styles\.selectionSummary/);
   assert.match(calendar, /accessibilityLabel=\{selectedLabel \+ ', 일정 ' \+ summary\}/);
   assert.match(calendar, /일정 \{summary\}/);
-  assert.match(calendar, /날짜 아래 점은 일정 개수/);
+  assert.match(calendar, /날짜 아래 점은 일정 출처/);
 });
 
 test('precision stage 3 flattens only the agenda wrapper and keeps agenda cards readable', () => {

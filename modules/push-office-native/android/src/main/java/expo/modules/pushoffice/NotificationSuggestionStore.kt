@@ -225,7 +225,18 @@ object NotificationSuggestionStore {
 /** Reconcile on expiry and after reboot/time changes; never read notification contents here. */
 class NotificationCandidateCleanupReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
-    runCatching { NotificationSuggestionStore.reconcile(context) }
+    val pending = goAsync()
+    java.util.concurrent.Executors.newSingleThreadExecutor().apply {
+      execute {
+        try {
+          runCatching { NotificationSuggestionStore.reconcile(context) }
+          runCatching { InboxSettings.cleanup(context) }
+        } finally {
+          pending.finish()
+          shutdown()
+        }
+      }
+    }
   }
 }
 

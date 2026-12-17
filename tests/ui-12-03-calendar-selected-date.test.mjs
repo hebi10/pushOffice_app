@@ -28,8 +28,8 @@ test('UI-12-03 connects the selected-day summary to the calendar without another
   assert.ok(calendar.includes('accessibilityRole="summary"'));
   assert.ok(calendar.includes("accessibilityLabel={selectedLabel + ', 일정 ' + summary}"));
   assert.ok(calendar.includes('numberOfLines={1}>{selectedLabel}</Text>'));
-  assert.ok(calendar.includes('점은 일정 건수를 나타냅니다 (최대 3개)'));
-  assert.ok(calendar.includes('날짜 아래 점은 일정 개수(최대 3개)'));
+  assert.ok(calendar.includes('기기 일정은 기본색, Google 일정은 파란색 점으로 표시합니다'));
+  assert.ok(calendar.includes('날짜 아래 점은 일정 출처를 표시합니다.'));
   assert.ok(calendar.includes('paddingBottom: 0'));
 });
 
@@ -52,8 +52,8 @@ test('UI-12-03 keeps all genuine schedule states, month query and native entry w
   for (const value of [
     "useMonthSchedules(month.year, month.month, mode === 'month')",
     'markingType="multi-dot"',
-    'Math.min(count, 3)',
-    'selectedDotColor: colors.onPrimary',
+    'Array.from(kinds',
+    'selectedDotColor: key ===',
     'colors.danger',
     "dayTextAtIndex0: { color: colors.danger }",
     'dayTextAtIndex6: { color: colors.primary }',

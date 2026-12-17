@@ -61,7 +61,7 @@ class PushOfficeNativeModule : Module() {
   }
   override fun definition() = ModuleDefinition {
     Name("PushOfficeNative")
-    Events("schedulesChanged", "aiDownloadProgress", "notificationSuggestionsChanged")
+    Events("schedulesChanged", "notificationSuggestionsChanged")
     OnCreate {
       ScheduleStore.addListener(listener)
       NotificationSuggestionStore.addListener(suggestionListener)
@@ -188,18 +188,6 @@ class PushOfficeNativeModule : Module() {
       }
     }
     AsyncFunction("getNotificationSuggestions") { NotificationSuggestionStore.all(context).map(NotificationSuggestion::toMap) }
-    AsyncFunction("refineNotificationSuggestion") Coroutine { id: String ->
-      require(appContext.currentActivity?.hasWindowFocus() == true) { "기기 AI 분석은 앱 화면에서 사용해 주세요." }
-      val session = requireNotNull(NotificationSuggestionStore.captureSession(context)) { "알림 분석 권한이 없습니다." }
-      val original = NotificationSuggestionStore.get(context, id)
-        ?: throw IllegalStateException("일정 후보가 삭제되었거나 만료됐습니다.")
-      val zone = ScheduleZone.fallback(ReminderSettings.load(context).timezone, java.time.ZoneId.systemDefault())
-      val timestamp = java.time.Instant.ofEpochMilli(original.receivedAt).atZone(zone)
-      val parsed = AiModelRunner.parse(context,AiModelDownloadStore.selected(context),original.excerpt,timestamp)
-      require(appContext.currentActivity?.hasWindowFocus() == true) { "앱 화면이 닫혀 AI 결과를 저장하지 않았습니다." }
-      NotificationSuggestionStore.refine(context, id, parsed.title, parsed.start?.toInstant()?.toEpochMilli()
-        ?: throw IllegalArgumentException("AI 분석 날짜가 올바르지 않습니다."), session).toMap()
-    }
     AsyncFunction("dismissNotificationSuggestion") { id: String ->
       NotificationSuggestionStore.dismiss(context, id)
     }
@@ -214,6 +202,13 @@ class PushOfficeNativeModule : Module() {
           promise.resolve(null)
         } catch (error: Exception) { promise.reject("OPEN_SUGGESTION", error.message, error) }
       }
+    }
+    AsyncFunction("getInstalledVersion") {
+      @Suppress("DEPRECATION")
+      val info = context.packageManager.getPackageInfo(context.packageName, 0)
+      @Suppress("DEPRECATION")
+      val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+      (info.versionName ?: "Push Office") + " (" + code + ")"
     }
     AsyncFunction("getQuickTileEnabled") {
       context.packageManager.getComponentEnabledSetting(ComponentName(context, ScheduleTileService::class.java)) !=
@@ -257,30 +252,14 @@ class PushOfficeNativeModule : Module() {
         } catch(e: Exception) { promise.reject("PIN_WIDGET",e.message,e) }
       }
     }
-    AsyncFunction("getAiStatus") Coroutine { -> NanoClient.status() }
-    AsyncFunction("listAiModels") Coroutine { -> AiModelDownloadStore.list(context) }
-    AsyncFunction("downloadAiModelById") Coroutine { id: String -> AiModelDownloadStore.download(context,id) }
-    AsyncFunction("removeAiModel") Coroutine { id: String -> AiModelDownloadStore.remove(context,id) }
-    AsyncFunction("verifyAiModel") Coroutine { id: String -> AiModelDownloadStore.verify(context,id) }
-    AsyncFunction("selectAiModel") Coroutine { id: String -> AiModelDownloadStore.choose(context,id) }
-    AsyncFunction("testAiModel") Coroutine { id: String, text: String ->
-      require(appContext.currentActivity?.hasWindowFocus() == true) { "앱을 열고 모델을 테스트해 주세요." }
-      val zone = ScheduleZone.fallback(ReminderSettings.load(context).timezone, java.time.ZoneId.systemDefault())
-      AiModelRunner.benchmark(context,id,text,java.time.ZonedDateTime.now(zone))
-    }
-    AsyncFunction("downloadAiModel") Coroutine { ->
-      require(appContext.currentActivity?.hasWindowFocus() == true) { "앱 설정 화면에서 다운로드를 실행해 주세요." }
-      NanoClient.download { update -> sendEvent("aiDownloadProgress", update) }
-    }
-    AsyncFunction("generateBriefing") Coroutine { prompt: String ->
-      require(appContext.currentActivity?.hasWindowFocus()==true) { "AI 요약은 앱 화면이 열려 있을 때 사용할 수 있습니다." }
-      AiModelRunner.briefing(context,AiModelDownloadStore.selected(context),prompt)
-    }
     AsyncFunction("refreshWidgets") { ScheduleWidgetProvider.refreshAll(context) }
     AsyncFunction("setUiTheme") { mode: String ->
       require(mode in setOf("system","light","dark")) { "지원하지 않는 테마입니다." }
       context.getSharedPreferences("push_office_ui",android.content.Context.MODE_PRIVATE)
         .edit().putString("themeMode",mode).apply()
+    }
+    AsyncFunction("getScheduleById") { id: String ->
+      ScheduleStore(context).use { it.get(id)?.toMap() }
     }
     AsyncFunction("getSchedules") { ScheduleStore(context).use { it.all().map(ScheduleRecord::toMap) } }
     AsyncFunction("checkScheduleConflicts") Coroutine { value: Map<String, Any?>, ignoreOccurrenceAt: Double? ->
@@ -304,15 +283,20 @@ class PushOfficeNativeModule : Module() {
     AsyncFunction("saveSchedule") { value: Map<String, Any?> -> ScheduleSerial.withLock {
       val draft = ScheduleRecord.fromMap(value)
       val previous = ScheduleStore(context).use { it.get(draft.id) }
+      if (value.containsKey("expectedUpdatedAt")) {
+        require(previous?.updatedAt == ScheduleOccurrences.epoch(value["expectedUpdatedAt"])) {
+          "일정이 변경되었습니다. 최신 일정을 확인해 주세요."
+        }
+      }
       // A normal form save may not reopen a completed row from a stale UI snapshot.
-      val saved = ScheduleRuntime.save(context, draft.copy(completedAt = previous?.completedAt, excludedStarts = previous?.excludedStarts ?: emptyList()))
+      val saved = ScheduleRuntime.save(context, draft.copy(originId = previous?.originId, originAt = previous?.originAt, completedAt = previous?.completedAt, excludedStarts = previous?.excludedStarts ?: emptyList()))
       saved.record.toMap() + saved.sync.toMap()
     } }
-    AsyncFunction("importBackupSchedules") { values: List<Map<String, Any?>> -> ScheduleSerial.withLock {
+    AsyncFunction("importBackupSchedules") { values: List<Map<String, Any?>>, approvals: List<Map<String, Any?>>, memos: List<Map<String, Any?>>, sources: Map<String, String> -> ScheduleSerial.withLock {
       val records = values.map(ScheduleRecord::fromMap)
-      val imported = ScheduleStore(context).use { it.importBackupRecords(records) }
-      val alarmsReady = ScheduleRuntime.changed(context).alarmsReady
-      mapOf("imported" to imported, "alarmsReady" to alarmsReady)
+      val approved = approvals.associate { (it["id"] as String) to ScheduleOccurrences.epoch(it["version"]) }
+      val imported = ScheduleStore(context).use { it.importBackupRecords(records, approved, memos, sources) }
+      ScheduleRuntime.changed(context).toMap() + ("imported" to imported)
     } }
     AsyncFunction("importSchedules") { values: List<Map<String, Any?>> -> ScheduleSerial.withLock {
       // Existing ids win: rerunning legacy import cannot overwrite an edited local record.
@@ -358,5 +342,6 @@ fun ScheduleRecord.toMap(): Map<String, Any?> = mapOf(
   "notificationEnabled" to notificationEnabled, "notificationId" to notificationId,
   "sourceText" to sourceText, "createdAt" to createdAt, "updatedAt" to updatedAt, "anchorZone" to anchorZone,
   "location" to location, "meetingUrl" to meetingUrl, "notes" to notes, "category" to category,
-  "reminderOffsets" to reminderOffsets, "completedAt" to completedAt, "excludedStarts" to excludedStarts
+  "reminderOffsets" to reminderOffsets, "completedAt" to completedAt, "excludedStarts" to excludedStarts,
+  "originId" to originId, "originAt" to originAt
 )

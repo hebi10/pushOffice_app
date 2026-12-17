@@ -16,11 +16,10 @@ const widgets = read('modules/push-office-native/android/src/main/java/expo/modu
 
 test('precision stage 7 keeps full-width phones and centers tablet main routes', () => {
   assert.match(shared, /content:\s*\{\s*width: '100%',\s*maxWidth: 720,\s*alignSelf: 'center'/);
-  assert.match(briefing, /scrollContent:\s*\{\s*width: '100%',\s*maxWidth: 720,\s*alignSelf: 'center'/);
-  assert.match(history, /pageHeading:\s*\{ width: '100%', maxWidth: 720, alignSelf: 'center'/);
-  assert.match(history, /listContent:\s*\{ width: '100%', maxWidth: 720, alignSelf: 'center'/);
-  assert.match(history, /emptyContainer:\s*\{\s*flex: 1,\s*width: '100%',\s*maxWidth: 720,\s*alignSelf: 'center'/);
-  for (const screen of [home, calendar]) {
+  assert.match(briefing, /Redirect/);
+  assert.match(history, /Redirect/);
+  assert.match(home, /contentContainerStyle=\{s\.content\}/);
+  for (const screen of [calendar]) {
     assert.match(screen, /contentContainerStyle=\{\[s\.content,\s*\{\s*maxWidth:\s*layout\.contentMaxWidth\s*\}\]\}/);
     assert.match(screen, /const layout = useAdaptiveLayout\(\)/);
   }
@@ -69,13 +68,13 @@ test('precision stage 7 leaves unsupported real-device checks explicitly unverif
   assert.match(capture, /"Physical phone and real tablet hardware"/);
   assert.match(capture, /"Launcher widget placement, resize and click on third-party launchers"/);
   assert.match(capture, /"Microphone-based speech recognition \(emulator uses -noaudio\)"/);
-  assert.match(capture, /"Gemini Nano inference on supported real hardware"/);
+  assert.match(capture, /"Google Calendar authorization on a real account"/);
   assert.match(capture, /"Play Store install\/update on a tester account"/);
   assert.match(capture, /"device-matrix\.json"/);
   assert.match(verify, /device-matrix\.json is missing/);
 });
 
-test('precision stage 7 retains the existing 40-screen regression matrix', () => {
+test('precision stage 7 retains the existing 70-screen regression matrix', () => {
   for (const name of ['01-home', '02-calendar', '03-settings', '05-quick-entry',
     '07b-native-confirmation-actions', '11-schedule-detail',
     '14-schedule-delete-dialog', '17b-compact-confirmation-actions',

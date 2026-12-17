@@ -3,56 +3,44 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const home = read('app/(tabs)/index.tsx');
 const row = read('src/components/ScheduleItem.tsx');
 
-test('PO-UI-02 keeps quick entry then next event ahead of briefing and agenda', () => {
-  const indices = [
-    home.indexOf('label="일정 빠르게 추가"'),
-    home.indexOf('title="다음 일정"'),
-    home.indexOf('title="오늘의 브리핑"'),
-    home.indexOf('title="오늘 일정"'),
-    home.indexOf('title="외부 브리핑"'),
-  ];
-  assert.ok(indices.every(index => index >= 0), 'A required home section is missing');
-  assert.ok(indices.every((index, i) => i === 0 || index > indices[i - 1]), 'Home sections must retain the proposed order');
+test('Filtered review handles only displayed rows', () => {
+  const code = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("data={shown}"), "data={shown}");
+  assert.ok(code.includes("setReview(shown)"), "setReview(shown)");
+  const controls = read('src/features/inbox/InboxUI.tsx');
+  for (const screen of [code, read('src/features/inbox/InboxPreview.tsx')]) {
+    assert.match(screen, /<InboxControls [^>]*count=\{shown.length\} onReview=\{\(\)=>setReview\(shown\)\}/);
+  }
+  assert.match(controls, /disabled=\{!count\} onPress=\{onReview\}/);
 });
 
-test('PO-UI-02 does not invent to-do, focus or location data', () => {
-  assert.doesNotMatch(home, /<AssistantCard title="할 일"/);
-  assert.doesNotMatch(home, /<AssistantCard title="집중 시간"/);
-  assert.doesNotMatch(home, /보사 회의실|회의실 A/);
-  assert.match(home, /todayItems\.length/);
-  assert.match(home, /schedules\.isLoading/);
-  assert.match(home, /schedules\.isError/);
+test('Inbox does not invent agenda items', () => {
+  const code = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  assert.ok(!code.includes("todayItems"), "!todayItems");
+  assert.ok(!code.includes("nextSchedule"), "!nextSchedule");
+  assert.ok(code.includes("data.items.filter"), "data.items.filter");
 });
 
-test('PO-UI-02 next appointment preserves occurrence projection and detail navigation', () => {
-  assert.match(home, /nextSchedule\(/);
-  assert.match(home, /projectOccurrences\(/);
-  assert.match(home, /next\?\.endAt\?\.toDate/);
-  assert.match(home, /nextEndAt\.getTime\(\) > nextAt\.getTime\(\)/);
-  assert.match(home, /next\.isAllDay/);
-  assert.match(home, /router\.push\(`\/schedule\/\$\{next\.id\}`\)/);
-  assert.match(home, /accessibilityLabel=\{\`\$\{next\.title\}/);
+test('Calendar preserves chronological local and Google rows', () => {
+  const code = readFileSync(new URL('../app/(tabs)/calendar.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("startAt.toMillis() - b.startAt.toMillis()"), "startAt.toMillis() - b.startAt.toMillis()");
+  assert.ok(code.includes("GoogleEventRow"), "GoogleEventRow");
+  assert.ok(code.includes("ScheduleItem"), "ScheduleItem");
 });
 
-test('PO-UI-02 keeps all real today occurrences and distinguishes empty/loading/error', () => {
-  assert.match(home, /todayItems\.map\(/);
-  assert.match(home, /key=\{\`\$\{item\.id/);
-  assert.match(home, /<ScheduleItem/);
-  assert.match(home, /다가오는 일정이 없습니다/);
-  assert.match(home, /일정 목록을 불러오는 중입니다/);
-  assert.match(home, /일정을 불러오지 못했습니다/);
+test('Calendar distinguishes empty, loading and error states', () => {
+  const code = readFileSync(new URL('../app/(tabs)/calendar.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("일정 목록을 불러오는 중입니다"), "일정 목록을 불러오는 중입니다");
+  assert.ok(code.includes("일정을 불러오지 못했습니다"), "일정을 불러오지 못했습니다");
+  assert.ok(code.includes("선택한 날짜에 일정이 없습니다."), "선택한 날짜에 일정이 없습니다.");
 });
 
-test('PO-UI-02 preserves AI, user-triggered external data and local-only quick entry', () => {
-  assert.match(home, /PushOfficeNative\.openQuickEntry\(\)/);
-  assert.match(home, /PushOfficeNative\.generateBriefing\(/);
-  assert.match(home, /runForegroundRequest\(/);
-  assert.match(home, /external\.mutate\(/);
-  assert.match(home, /allowExternal: true/);
-  assert.match(home, /기기\s*안|기기에 저장된 일정/);
+test('Manual add remains available without access', () => {
+  const code = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("PushOfficeNative.openQuickEntry()"), "PushOfficeNative.openQuickEntry()");
+  assert.ok(!code.includes("external.mutate"), "!external.mutate");
 });
 
 test('PO-UI-02 agenda rows show valid time ranges and repetition without changing storage', () => {

@@ -1,14 +1,17 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Calendar, LocaleConfig } from 'react-native-calendars';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { GoogleEventRow, isGoogleEvent, useGoogleCalendar } from '@/src/features/google';
+import { Inbox } from '@/src/features/inbox/native';
 import { AssistantButton, AssistantCard, assistantStyles as s } from '@/src/components/AssistantUI';
 import { EmptyState } from '@/src/components/EmptyState';
 import { ScreenIntro } from '@/src/components/ui/ScreenIntro';
 import { ScheduleItem } from '@/src/components/ScheduleItem';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { useAdaptiveLayout } from '@/src/lib/useAdaptiveLayout';
+import type { ScheduleDoc } from '@/src/types';
 import { useMonthSchedules, useWeekSchedules } from '@/src/features/schedules';
 import { shiftCivilDate, weekDateKeys, weekDayRows } from '@/src/features/schedules/calendarWeek';
 import { retainSelectedDayInMonth } from '@/src/features/schedules/calendarSelection';
@@ -55,12 +58,31 @@ export default function CalendarScreen() {
   const monthSchedules = useMonthSchedules(month.year, month.month, mode === 'month');
   const weekSchedules = useWeekSchedules(selected, mode === 'week');
   const schedules = mode === 'month' ? monthSchedules : weekSchedules;
+  const google = useGoogleCalendar(selected);
+  const {date} = useLocalSearchParams<{ date?: string }>();
+  const [sources, setSources] = useState<Record<string,string>>({});
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    const refresh = () => { void Inbox.snapshot().then(data => {
+      if (active) setSources(data.sources);
+    }).catch(() => { if (active) setSources({}); }); };
+    refresh();
+    const unsubscribe = Inbox.subscribe(refresh);
+    return () => { active = false; unsubscribe(); };
+  }, []));
   const weekDays = useMemo(() => weekDateKeys(selected), [selected]);
   const weekRows = weekDayRows(weekDays, weekRowWidth, uiSizes.touchMinHeight, uiSpacing.xxs);
   const selectDay = (date: string) => {
     setSelected(date);
     setMonth({ year: Number(date.slice(0,4)), month: Number(date.slice(5,7)) });
   };
+  useEffect(() => {
+    if (date && /^\d{4}-\d\d-\d\d$/.test(date) && dayjs(date).format('YYYY-MM-DD') === date) {
+      selectDay(date);
+      setCalendarRevision(value => value + 1);
+      router.setParams({ date: undefined });
+    }
+  }, [date]);
   const goToday = () => {
     selectDay(dayjs(now).format('YYYY-MM-DD'));
     setCalendarRevision(value => value + 1);
@@ -89,20 +111,31 @@ export default function CalendarScreen() {
     },
   }), [colors]);
 
-  const marks = useMemo(() => {
-    const counts = new Map<string, number>();
-    const dotColors = [colors.primary, colors.success, isDark ? '#FBBF24' : '#D97706'];
-    for (const item of schedules.data ?? []) {
-      const date = dayjs(item.startAt.toDate()).format('YYYY-MM-DD');
-      counts.set(date, (counts.get(date) ?? 0) + 1);
+  const dates = useMemo(() => {
+    const visible = mode === 'week' ? weekDays : Array.from({length: dayjs(monthStart).daysInMonth()},
+      (_,i) => shiftCivilDate(monthStart,i));
+    const result = new Map<string, ScheduleDoc[]>();
+    for (const date of visible) result.set(date,[]);
+    for (const item of [...(schedules.data ?? []), ...google.events]) {
+      const start = dayjs(item.startAt.toDate()).format('YYYY-MM-DD');
+      const last = item.endAt && item.endAt.toMillis() > item.startAt.toMillis()
+        ? dayjs(item.endAt.toMillis()-1).format('YYYY-MM-DD') : start;
+      if (last === start) result.get(start)?.push(item);
+      else for (const date of visible) if (date >= start && date <= last) result.get(date)?.push(item);
     }
+    return result;
+  },[mode, weekDays, monthStart, schedules.data, google.events]);
+
+  const marks = useMemo(() => {
     const result: Record<string, DayMark> = {};
-    for (const [date, count] of counts) {
+    for (const [date, rows] of dates) {
+      const kinds = new Set(rows.map(row =>
+        isGoogleEvent(row) || google.linkedIds.has(row.id ?? '') ? 'google' : 'local'));
       result[date] = {
-        dots: Array.from({ length: Math.min(count, 3) }, (_, index) => ({
-          key: 'appointment-' + index,
-          color: dotColors[index],
-          selectedDotColor: colors.onPrimary,
+        dots: Array.from(kinds, key => ({
+          key,
+          color: key === 'google' ? (isDark ? '#94BBFF' : '#235ABA') : colors.primary,
+          selectedDotColor: key === 'google' ? '#649BFF' : colors.onPrimary,
         })),
       };
     }
@@ -113,13 +146,12 @@ export default function CalendarScreen() {
       selectedTextColor: colors.onPrimary,
     };
     return result;
-  }, [schedules.data, selected, colors.primary, colors.success, colors.onPrimary, isDark]);
+  }, [dates, selected, colors.primary, google.linkedIds, colors.onPrimary, isDark]);
 
-  const items = useMemo(() => (
-    (schedules.data ?? [])
-      .filter(item => dayjs(item.startAt.toDate()).format('YYYY-MM-DD') === selected)
-      .sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis())
-  ), [schedules.data, selected]);
+  const items = (dates.get(selected) ?? []).slice().sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis());
+  const first = items[0];
+  const firstTime = first && (dayjs(first.startAt.toDate()).format('YYYY-MM-DD') === selected
+    ? first.isAllDay ? '종일' : dayjs(first.startAt.toDate()).format('HH:mm') : '진행 중');
   const selectedLabel = dayjs(selected).format('M월 D일 dddd');
   const summary = schedules.isError
     ? '조회 오류'
@@ -130,23 +162,37 @@ export default function CalendarScreen() {
       ref={calendarScrollRef}
       style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={[s.content,{maxWidth:layout.contentMaxWidth}]}
-      refreshControl={<RefreshControl refreshing={schedules.isRefetching} onRefresh={() => { void schedules.refetch(); }} />}
+      refreshControl={<RefreshControl refreshing={schedules.isRefetching} onRefresh={() => { void schedules.refetch(); google.refresh(); }} />}
     >
-      <ScreenIntro title="캘린더" compact />
       <View style={styles.calendarActions}>
-        <View style={styles.searchAction}><AssistantButton label="전체 일정 검색" icon="search-outline" secondary onPress={() => router.push('/schedule-search')} /></View>
-        <AssistantButton label="오늘" icon="today-outline" secondary onPress={goToday} />
+        <View style={styles.searchAction}><ScreenIntro title="달력" compact /></View>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={google.connected ? 'Google 연동됨, 연결 관리' : 'Google 연결'}
+          onPress={() => router.navigate('/(tabs)/my')} style={styles.googleAction}>
+          <View style={[styles.connectionBadge, {backgroundColor:google.connected ? (isDark ? '#1F3047' : '#EDF4FF') : colors.inputBackground}]}>
+            <Ionicons name={google.connected ? 'checkmark-circle' : 'link-outline'} size={16}
+              color={google.connected ? (isDark ? '#94BBFF' : '#235ABA') : colors.textSecondary} />
+            <Text style={[s.subtitle,{flexShrink:1,fontWeight:'600',color:google.connected ? (isDark ? '#94BBFF' : '#235ABA') : colors.textSecondary}]}>
+              {google.connected ? 'Google 연동됨' : 'Google 연결'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="전체 일정 검색" style={styles.weekNav} onPress={() => router.push('/schedule-search')}>
+          <Ionicons name="search-outline" size={23} color={colors.text} />
+        </TouchableOpacity>
       </View>
-      <View accessibilityRole="radiogroup" style={styles.modeRow}>
-        {(['month', 'week'] as const).map(value => (
-          <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value }}
-            accessibilityLabel={value === 'month' ? '월간 일정' : '주간 일정'}
-            onPress={() => { setMode(value); setCalendarRevision(n => n+1); }}
-            style={[styles.modeChoice,{borderColor: mode === value ? colors.primary : colors.inputBorder,
-              backgroundColor: mode === value ? colors.primaryLight : colors.surface}]}>
-            <Text style={[s.body,{color:colors.text,fontWeight:mode===value?'700':'400'}]}>{value==='month'?'월간':'주간'}</Text>
-          </TouchableOpacity>
-        ))}
+      {google.message ? <Text style={{color:colors.textSecondary}}>{google.message}</Text> : null}
+      <View style={[styles.calendarActions, layout.narrow && styles.selectionStack]}>
+        <View accessibilityRole="radiogroup" style={[styles.modeRow,{backgroundColor:colors.inputBackground}]}>
+          {(['month', 'week'] as const).map(value => (
+            <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value }}
+              accessibilityLabel={value === 'month' ? '월간 일정' : '주간 일정'}
+              onPress={() => { setMode(value); setCalendarRevision(n => n+1); }}
+              style={[styles.modeChoice,{backgroundColor: mode === value ? colors.surface : colors.inputBackground}]}>
+              <Text style={[s.body,{color:mode===value?colors.text:colors.textSecondary,fontWeight:mode===value?'700':'500'}]}>{value==='month'?'월간':'주간'}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <AssistantButton label="오늘" icon="today-outline" secondary onPress={goToday} />
       </View>
       <View style={[styles.calendarPanels, layout.twoPane && styles.calendarPanelsWide]}
         onLayout={event => { panelsTop.current = event.nativeEvent.layout.y; }}>
@@ -181,7 +227,7 @@ export default function CalendarScreen() {
               {weekRows.map(row => (
                 <View key={row[0]} style={styles.weekDayRow}>
                   {row.map(date => {
-                    const count = (schedules.data ?? []).filter(item => dayjs(item.startAt.toDate()).format('YYYY-MM-DD') === date).length;
+                    const count = dates.get(date)?.length ?? 0;
                     return <TouchableOpacity key={date} accessibilityRole="button" accessibilityState={{ selected: date===selected }}
                       accessibilityLabel={dayjs(date).format('M월 D일 dddd')+', 일정 '+count+'건'}
                       onPress={() => selectDay(date)}
@@ -196,13 +242,18 @@ export default function CalendarScreen() {
             </View>
           </View>
         )}
-        {mode === 'month' && !schedules.isError && (schedules.data?.length ?? 0) > 0 ? (
+        {mode === 'month' && !schedules.isError && (schedules.data?.length ?? 0) + google.events.length > 0 ? (
           <Text
-            accessibilityLabel="날짜 아래 점은 일정 개수(최대 3개)를 표시합니다. 날짜를 선택해 일정을 확인하세요."
+            accessibilityLabel="날짜 아래 점은 일정 출처를 표시합니다. 날짜를 선택해 일정을 확인하세요."
             numberOfLines={1}
             style={[styles.markHint, { color: colors.textSecondary }]}
           >
-            점은 일정 건수를 나타냅니다 (최대 3개)
+            기기 일정은 기본색, Google 일정은 파란색 점으로 표시합니다
+          </Text>
+        ) : null}
+        {layout.narrow && first && !schedules.isError && !schedules.isLoading ? (
+          <Text numberOfLines={1} style={[s.caption,{color:colors.text,paddingHorizontal:uiSpacing.sm,paddingVertical:uiSpacing.xxs}]}>
+            {firstTime + ' · ' + first.title}
           </Text>
         ) : null}
         <View style={[styles.selectionPanel, { backgroundColor: colors.inputBackground }, layout.narrow && styles.selectionStack]}>
@@ -248,12 +299,20 @@ export default function CalendarScreen() {
             <AssistantButton label="일정 다시 조회" icon="refresh-outline" secondary onPress={() => { void schedules.refetch(); }} />
           </View>
         ) : items.length ? (
-          items.map(item => (
+          items.map(item => isGoogleEvent(item) ? (
+            <GoogleEventRow key={'google-' + item.id + '-' + item.startAt.toMillis()} schedule={item} />
+          ) : (
+            <View key={item.id + '-' + item.startAt.toMillis()}>
+            <Text style={[s.caption, { color: colors.textSecondary }]}>
+              {google.linkedIds.has(item.id ?? '') ? 'Google에 저장' : '기기 저장'}
+              {sources[item.id ?? ''] ? ' · ' + sources[item.id ?? ''] + '에서 정리' : ''}
+            </Text>
             <ScheduleItem
-              key={item.id + '-' + item.startAt.toMillis()}
               schedule={item}
+              continuing={dayjs(item.startAt.toDate()).format('YYYY-MM-DD') < selected}
               variant="calendar"
             />
+            </View>
           ))
         ) : (
           <EmptyState message="선택한 날짜에 일정이 없습니다." />
@@ -271,8 +330,10 @@ const styles = StyleSheet.create({
   calendarPane: { flex:1,minWidth:0 },
   calendarActions: { flexDirection: 'row', alignItems: 'center', gap: uiSpacing.xs },
   searchAction: { flex: 1, minWidth: 0 },
-  modeRow: { flexDirection: 'row', gap: uiSpacing.xs },
-  modeChoice: { flex:1, minHeight: uiSizes.touchMinHeight, justifyContent:'center', alignItems:'center', borderWidth:uiSizes.borderWidth, borderRadius:uiRadii.field, padding:uiSpacing.xs },
+  googleAction: { minHeight:uiSizes.touchMinHeight, maxWidth:'54%', justifyContent:'center' },
+  connectionBadge: { flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:12,paddingVertical:6,borderRadius:24 },
+  modeRow: { flexGrow:1,flexBasis:160,flexDirection:'row',padding:4,borderRadius:uiRadii.card },
+  modeChoice: { flex:1, minHeight: uiSizes.touchMinHeight, justifyContent:'center', alignItems:'center', borderRadius:uiRadii.field, padding:uiSpacing.xs },
   weekPanel: { padding: uiSpacing.xs, gap: uiSpacing.xxs },
   weekHeader: { flexDirection:'row',alignItems:'center',gap:uiSpacing.xxs },
   weekNav: { minWidth:uiSizes.touchMinHeight,minHeight:uiSizes.touchMinHeight,alignItems:'center',justifyContent:'center' },

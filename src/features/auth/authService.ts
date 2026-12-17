@@ -1,15 +1,8 @@
-import { onAuthStateChanged, signInAnonymously, User } from 'firebase/auth';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { getFirebaseAuth, getFirebaseDb, isFirebaseConfigured } from '../../lib/firebase';
+import { getFirebaseAuth, getFirebaseDb } from '../../lib/firebase';
 import { getUserTimezone } from '../../lib/time';
 import type { UserDoc, UserSettings } from '../../types';
-
-/** 익명 로그인 수행 */
-export async function signInAnon(): Promise<User> {
-  if (!isFirebaseConfigured) throw new Error('Firebase가 설정되지 않았습니다. 로컬 모드를 사용해 주세요.');
-  const credential = await signInAnonymously(getFirebaseAuth());
-  return credential.user;
-}
 
 /** Auth 상태 변경 리스너 */
 export function subscribeAuth(callback: (user: User | null) => void) {

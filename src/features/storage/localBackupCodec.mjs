@@ -123,7 +123,11 @@ function normalizeSchedule(value) {
   if (value.anchorZone !== undefined && value.anchorZone !== null) timezone(value.anchorZone);
   const excludedStarts = normalizeExcludedStarts(value.excludedStarts);
   valid(!excludedStarts.length || value.repeatType !== 'none' && excludedStarts.every(at => at >= value.startAt), '제외 회차 정보가 올바르지 않습니다.');
+  const linked = value.originId != null || value.originAt != null;
+  valid(!linked || (limitedText(value.originId,256,false) && value.originId !== value.id && integerTime(value.originAt)),
+    '백업의 원본 회차 정보가 올바르지 않습니다.');
   const extras = {
+    ...(linked ? {originId:value.originId, originAt:value.originAt} : {}),
     ...(value.location === undefined ? {} : { location: optionalScheduleExtra(value.location, 'location', 160) }),
     ...(value.meetingUrl === undefined ? {} : { meetingUrl: optionalScheduleExtra(value.meetingUrl, 'meetingUrl', 2048) }),
     ...(value.notes === undefined ? {} : { notes: optionalScheduleExtra(value.notes, 'notes', 2000) }),
@@ -143,8 +147,20 @@ function normalizeSchedule(value) {
   };
 }
 
+function normalizeMemo(value) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  valid(plain(value), '메모 형식이 올바르지 않습니다.');
+  const {id, title, body, sourceApp, packageName, createdAt, updatedAt, scheduleId} = value;
+  valid(typeof id === 'string' && uuid.test(id) && limitedText(title,120,false) &&
+    limitedText(body,4096,false) && limitedText(sourceApp,60,false) && limitedText(packageName,255,false) &&
+    integerTime(createdAt) && integerTime(updatedAt) && updatedAt >= createdAt &&
+    (scheduleId === null || (typeof scheduleId === 'string' && uuid.test(scheduleId))),
+    '메모 내용을 확인해 주세요.');
+  return {id, title, body, sourceApp, packageName, createdAt, updatedAt, scheduleId};
+}
+
 function normalizePayload(payload) {
-  valid(plain(payload) && payload.packageName === PACKAGE && payload.version === VERSION &&
+  valid(plain(payload) && payload.packageName === PACKAGE && [VERSION, 2].includes(payload.version) &&
     limitedText(payload.exportedAt, 40, false) &&
     !Number.isNaN(Date.parse(payload.exportedAt)) &&
     Array.isArray(payload.schedules) && payload.schedules.length <= 10000,
@@ -152,19 +168,32 @@ function normalizePayload(payload) {
   const schedules = payload.schedules.map(normalizeSchedule);
   const ids = new Set(schedules.map(item => item.id));
   valid(ids.size === schedules.length, '백업에 중복된 일정 ID가 있습니다.');
+  const extra = {};
+  if (payload.version === 2) {
+    valid(Array.isArray(payload.memos) && payload.memos.length <= 10000 && plain(payload.sources),
+      '백업의 메모 버전 또는 출처가 잘못되었습니다.');
+    extra.memos = payload.memos.map(normalizeMemo);
+    valid(new Set(extra.memos.map(memo => memo.id)).size === extra.memos.length, '중복된 메모입니다.');
+    const entries = Object.entries(payload.sources);
+    valid(entries.every(([id, app]) => ids.has(id) && limitedText(app,60,false)), '일정 출처가 잘못되었습니다.');
+    extra.sources = Object.fromEntries(entries);
+  }
   return {
-    packageName: PACKAGE, version: VERSION, exportedAt: payload.exportedAt,
-    schedules, settings: normalizeSettings(payload.settings),
+    ...extra,
+    packageName: PACKAGE, version: payload.version, exportedAt: payload.exportedAt,
+    schedules, settings: payload.schedulesOnly === true && payload.settings === null ? null : normalizeSettings(payload.settings),
   };
 }
 
 /** A checksum detects accidental damage; it is not a signature or encryption. */
-export async function createLocalBackup(schedules, settings, hash, now = new Date()) {
+export async function createLocalBackup(schedules, settings, hash, now = new Date(), extras) {
   valid(typeof hash === 'function', '백업 무결성 기능을 사용할 수 없습니다.');
   const payload = normalizePayload({
-    packageName: PACKAGE, version: VERSION, exportedAt: now.toISOString(),
-    schedules, settings,
+    packageName: PACKAGE, version: extras ? 2 : VERSION, memos: extras?.memos, sources: extras?.sources, exportedAt: now.toISOString(),
+    schedules, settings: settings === null ? null : {...settings, newsLanguage: settings.newsLanguage === 'en' ? 'en' : 'ko'},
+    schedulesOnly: settings === null,
   });
+  if (settings === null) payload.schedulesOnly = true;
   const sha256 = await hash(JSON.stringify(payload));
   valid(/^[0-9a-f]{64}$/.test(sha256), '백업 무결성 정보를 생성하지 못했습니다.');
   const result = JSON.stringify({ format: FORMAT, sha256, payload }, null, 2);
@@ -187,4 +216,36 @@ export async function parseLocalBackup(text, hash) {
   const expected = await hash(JSON.stringify(document.payload));
   valid(expected === document.sha256, '백업 파일이 손상되었거나 내용이 변경되었습니다.');
   return normalizePayload(document.payload);
+}
+
+
+/** Preview is repeated at commit. Preserve local fields and only allow explicit additive exclusions. */
+export function planBackupMerge(current, incoming) {
+  const local = new Map(current.map(row => [row.id, row]));
+  const byId = new Map(incoming.map(row => [row.id, row]));
+  const slots = new Map();
+  const key = row => JSON.stringify([row.originId,row.originAt]);
+  for (const row of current) if (row.originId != null) slots.set(key(row),row.id);
+  const changes = [];
+  let newCount = 0;
+  for (const row of incoming) {
+    const old = local.get(row.id);
+    if (!old) newCount++;
+    if (row.originId != null) {
+      const other = slots.get(key(row));
+      valid(!other || other === row.id, '같은 회차가 다른 일정으로 이미 변경되었습니다. 원본을 확인해 주세요.');
+      slots.set(key(row),row.id);
+      const parent = byId.get(row.originId) ?? local.get(row.originId);
+      valid(!parent || parent.excludedStarts?.includes(row.originAt), '원본 회차의 변경 기록을 확인해 주세요.');
+    }
+    if (!old || !row.excludedStarts?.length) continue;
+    const previous = new Set(old.excludedStarts ?? []);
+    const added = row.excludedStarts.filter(at => !previous.has(at));
+    if (!added.length) continue;
+    valid(old.repeatType === row.repeatType && old.startAt === row.startAt &&
+      (!row.anchorZone || row.anchorZone === old.anchorZone), '반복 기준이 달라 복원할 수 없습니다. 원본을 확인해 주세요.');
+    normalizeExcludedStarts([...previous,...added]);
+    changes.push({id:old.id, title:old.title, version:old.updatedAt, added});
+  }
+  return {newCount,existingCount:incoming.length-newCount,changes};
 }

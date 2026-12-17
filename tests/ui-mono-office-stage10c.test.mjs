@@ -70,8 +70,8 @@ test('10-C text fields, settings groups, status text and switches share neutral 
   assert.match(settings, /accessibilityRole="radio"/);
   assert.match(settings, /accessibilityState=\{\{ checked: selected \}\}/);
   for (const source of [shared, settings]) {
-    assert.match(source, /trackColor=\{\{ false: colors\.inputBorder, true: colors\.primaryLight \}\}/);
-    assert.match(source, /thumbColor=\{value \? colors\.primary : colors\.surfaceBorder\}/);
+    assert.match(source, /trackColor=\{\{ false: colors\.textSecondary, true: colors\.primary \}\}/);
+    assert.match(source, /thumbColor=\{value \? colors\.onPrimary : colors\.surface\}/);
   }
 });
 
@@ -90,7 +90,7 @@ test('10-C dialog retains scroll, destructive meaning and accessible cancellatio
 test('10-C preserves existing mono brand and intro artwork in both themes', () => {
   assert.match(brand, /push-office-mark\.png/);
   assert.match(brand, /tintColor: colors\.primary/);
-  assert.match(brand, /accessibilityLabel="알림 설정으로 이동"/);
+  assert.match(brand, /accessibilityLabel="설정으로 이동"/);
   assert.match(intro, /monochromeArtwork \? \(/);
   assert.match(intro, /tintColor: colors\.primary/);
   assert.match(intro, /artwork && !compact && !isDark/);

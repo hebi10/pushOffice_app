@@ -193,6 +193,7 @@ class Orchestrator:
         successful = [j for j in jobs if j.get("status") == "completed"
                       and j.get("conclusion") == "success"]
         require(len(successful) >= self.min_qa_jobs, "Device QA matrix is incomplete")
+        observed = {j.get("name") for j in successful}
         if self.name == "quickcut":
             required = {"Require frozen main and exact source SHA",
                         "emulator (29)", "emulator (35)", "emulator (36)"}
@@ -205,9 +206,18 @@ class Orchestrator:
                 "UI-R05 native MP4 export, cancellation and populated library",
                 "UI-R05 independent MP4 hash, H.264/frame and native UI audit",
             }
+        elif self.name == "pushoffice_app":
+            # Reusable jobs can be prefixed with the caller job ID. SHA checks
+            # alone already account for four successful jobs in this workflow.
+            observed = {name.rsplit(" / ", 1)[-1] for name in observed if name}
+            required = {
+                "Android API 29 widget and quick-entry instrumentation",
+                "API 35 widget/tile instrumentation and app smoke",
+                "API 36 widget/tile instrumentation and app smoke",
+                "screenshots",
+            }
         else:
             required = set()
-        observed = {j.get("name") for j in successful}
         require(required.issubset(observed), "Required device/MP4 QA job skipped or missing")
         self.write(stage="device_qa_success", qa_run_id=run_id)
 

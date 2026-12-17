@@ -2,6 +2,9 @@ name: Push Office UI screenshots
 
 on:
   workflow_call:
+    secrets:
+      EXPO_PUBLIC_FIREBASE_API_KEY:
+        required: true
     inputs:
       expected_main_sha:
         type: string
@@ -47,7 +50,20 @@ jobs:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
       EXPO_NO_DOTENV: "1"
+      EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
+      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.EXPO_PUBLIC_FIREBASE_API_KEY }}
+      EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+      EXPO_PUBLIC_FIREBASE_APP_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_APP_ID }}
+      EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+      EXPO_PUBLIC_INBOX_PREVIEW: '1'
     steps:
+      - name: Require Firebase app configuration for final captures
+        shell: bash
+        run: |
+          set -eu
+          for name in EXPO_PUBLIC_FIREBASE_API_KEY EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN EXPO_PUBLIC_FIREBASE_APP_ID EXPO_PUBLIC_FIREBASE_PROJECT_ID EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID; do
+            test -n "${!name:-}" || { echo "::error::Missing build setting $name"; exit 1; }
+          done
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}

@@ -47,7 +47,7 @@ test('rollback precedes subsequent settings write, but not after successful impo
 test('integration keeps encryption before SAF and validates before exposing a restore preview',()=>{
   const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
   const service=read('src/features/storage/localBackupService.ts');
-  const screen=read('app/(tabs)/settings.tsx');
+  const screen=read('app/(tabs)/my.tsx');
   const native=read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/LocalBackupCrypto.kt');
   assert.match(service,/encryptLocalBackup\(plain, password\)/);
   assert.match(service,/createLocalBackupDocument\(text\)/);

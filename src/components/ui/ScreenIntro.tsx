@@ -46,7 +46,7 @@ export function ScreenIntro({ eyebrow, title, description, artwork, graphicIcon,
 const styles = StyleSheet.create({
   container: { flexDirection: 'row', alignItems: 'center', gap: uiSpacing.xs, minHeight: uiSizes.introMinHeight },
   compactContainer: { minHeight: 48 },
-  compactTitle: { fontSize: 20, lineHeight: 28 },
+  compactTitle: { fontSize: 23, lineHeight: 31 },
   featuredContainer: { minHeight: 108, gap: uiSpacing.sm },
   denseContainer: { minHeight: 82, gap: uiSpacing.xs },
   denseTitle: { fontSize: 22, lineHeight: 28 },

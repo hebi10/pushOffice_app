@@ -3,9 +3,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const briefing = read('app/(tabs)/briefing.tsx');
-const history = read('app/(tabs)/chatHistory.tsx');
-const tabs = read('app/(tabs)/_layout.tsx');
 const views = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ScheduleWidgetViews.kt');
 const widgets = ['widget_small', 'widget_agenda'].map(name =>
   read('modules/push-office-native/android/src/main/res/layout/' + name + '.xml'));
@@ -13,41 +10,17 @@ const action = read('modules/push-office-native/android/src/main/res/drawable/wi
 const captures = read('tools/ui/capture_android.py');
 const required = read('tools/ui/verify_captures.py');
 
-test('precision stage 6 uses the compact shared introduction for preserved screens only', () => {
-  assert.match(briefing, /title="데일리 다이제스트"[\s\S]*?compact/);
-  assert.match(history, /title="채팅 내역"[^>]*compact/);
-  assert.match(history, /description="일정 등록·변경 내역을 확인하세요\."[\s\S]*?compact/);
-  assert.match(briefing, /paddingTop: uiSpacing\.sm/);
-  assert.match(briefing, /headerLeft: \{ flex: 1, minWidth: 0 \}/);
-  assert.match(history, /timeText: \{ \.\.\.uiTypography\.caption, fontSize: 11/);
-  assert.match(history, /bubbleText: \{ \.\.\.uiTypography\.body, fontSize: 14/);
-  assert.match(history, /기록된 일정 대화가 생기면/);
-  assert.match(tabs, /name="briefing"[\s\S]*?href: null/);
-  assert.match(tabs, /name="chatHistory"[\s\S]*?href: null/);
+test('The original links are hidden tabs', () => {
+  const code = readFileSync(new URL('../app/(tabs)/_layout.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("name=\"briefing\" options={{ href: null"), "name=\"briefing\" options={{ href: null");
+  assert.ok(code.includes("name=\"chatHistory\" options={{ href: null"), "name=\"chatHistory\" options={{ href: null");
 });
 
-test('precision stage 6 preserves legacy briefing and chat actions without inventing features', () => {
-  for (const a of [
-    'useDateDigest(targetDate)',
-    'generateMutation.mutate({ input: buildInput() })',
-    'force: true',
-    'await Share.share',
-    'await Clipboard.setStringAsync',
-    'accessibilityLabel="브리핑 새로고침"',
-    'accessibilityLabel="브리핑 공유하기"',
-    'accessibilityLabel="브리핑 복사하기"',
-    'colors.onPrimary',
-  ]) assert.ok(briefing.includes(a), 'Missing briefing behavior ' + a);
-  for (const a of [
-    'useChatHistory()',
-    'cancelNotification(',
-    'await deleteMutation.mutateAsync',
-    'await updateChatMsg.mutateAsync',
-    'accessibilityLabel="일정 수정"',
-    'accessibilityLabel="일정 취소"',
-    'label="다시 불러오기"',
-    'minHeight: uiSizes.touchMinHeight',
-  ]) assert.ok(history.includes(a), 'Missing chat behavior ' + a);
+test('History and memos have a searchable archive', () => {
+  const code = readFileSync(new URL('../app/(tabs)/apps.tsx', import.meta.url), 'utf8');
+  assert.ok(code.includes("앱별 알림"), "앱별 알림");
+  assert.ok(code.includes("저장된 메모"), "저장된 메모");
+  assert.ok(code.includes("검색"), "검색");
 });
 
 test('precision stage 6 uses one shared brand and clear widget action hierarchy', () => {
@@ -117,7 +90,7 @@ test('precision stage 6 audits existing launcher, adaptive, splash and header im
   assert.ok(images.every(p => p.startsWith('./assets/images/push-office-')));
   for (const p of images) assert.ok(existsSync(new URL('../' + p, import.meta.url)), 'Missing asset ' + p);
   assert.match(read('src/components/ui/AppBrandHeader.tsx'), /assets\/images\/push-office-mark\.png/);
-  assert.match(read('src/components/ui/AppBrandHeader.tsx'), /PushOffice/);
+  assert.match(read('src/components/ui/AppBrandHeader.tsx'), /Push Office/);
 });
 
 test('precision stage 6 requires actual Android deep-link screenshots of preserved routes', () => {
@@ -126,6 +99,6 @@ test('precision stage 6 requires actual Android deep-link screenshots of preserv
     assert.ok(required.includes(name + '.png'), 'Missing required image ' + name);
   }
   assert.match(captures, /pushofficeapp:\/\//);
-  assert.match(captures, /capture_preserved_route\("briefing", "데일리 다이제스트"/);
-  assert.match(captures, /capture_preserved_route\("chatHistory", "채팅 내역"/);
+  assert.match(captures, /capture_preserved_route\("briefing", "월간 일정"/);
+  assert.match(captures, /capture_preserved_route\("chatHistory", "앱별 알림"/);
 });

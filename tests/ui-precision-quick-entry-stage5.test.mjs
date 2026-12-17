@@ -34,8 +34,8 @@ test('precision stage 5 keeps editor centered, shorter and main confirmation las
   assert.match(page, /setPadding\(dp\(18\),dp\(14\),dp\(18\),dp\(16\)\)/);
   assert.match(editor, /transcript=field\("일정 내용"/);
   assert.match(editor, /sectionLabel\("음성 입력"/);
-  assert.match(editor, /sectionLabel\("기기 AI"/);
-  assert.match(editor, /pairedButtons\("기기 AI로 해석"/);
+  assert.doesNotMatch(editor, /sectionLabel\("기기 AI"/);
+  assert.doesNotMatch(editor, /pairedButtons\("기기 AI로 해석"/);
   assert.match(editor, /button\("직접 날짜와 시간 지정"\)/);
   assert.match(editor, /button\("내용 확인"\)/);
   assert.ok(editor.lastIndexOf('button("뒤로")') < editor.lastIndexOf('button("내용 확인")'));

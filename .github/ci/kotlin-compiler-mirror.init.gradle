@@ -6,14 +6,17 @@ def addCentralMirror = { handler ->
             name = 'PushOfficeCentralMirror'
             url = 'https://maven-central.storage-download.googleapis.com/maven2/'
             content {
-                // Only Central dependencies, not Android SDKs, local builds or Gradle marker plugins.
+                // Only Central dependencies, not Android SDKs or local builds.
                 excludeGroupByRegex('com[.]android([.].*)?')
                 excludeGroupByRegex('androidx([.].*)?')
-                excludeGroupByRegex('com[.]google[.](android|firebase|mlkit)([.].*)?')
-                excludeGroupByRegex('com[.]facebook[.]react([.].*)?')
+                // com.google.android:annotations (gRPC) and React/Hermes AARs are on Central.
+                excludeGroupByRegex('com[.]google[.]android[.].+')
+                excludeGroupByRegex('com[.]google[.](firebase|mlkit)([.].*)?')
+                excludeModule('com.facebook.react', 'react-native-gradle-plugin')
                 excludeGroupByRegex('expo([.].*)?')
                 excludeGroupByRegex('org[.]gradle([.].*)?')
-                excludeModuleByRegex('.*', '.*[.]gradle[.]plugin')
+                // Expo resolves these two Kotlin marker POMs from Central during configuration.
+                excludeModuleByRegex('^(?!org[.]jetbrains[.]kotlin[.]plugin[.](compose|serialization)$).*', '.*[.]gradle[.]plugin')
             }
         }
     }
@@ -22,8 +25,12 @@ def addCentralMirror = { handler ->
 // Both included builds configure the Kotlin plugin classpath before project hooks.
 // Gson 2.11.0 and kotlinx-coroutines-core-jvm 1.8.0 are transitive dependencies here.
 gradle.beforeSettings { settings ->
-    if (settings.settingsDir.name in ['gradle-plugin', 'expo-gradle-plugin']) {
+    def includedBuild = settings.settingsDir.name in ['gradle-plugin', 'expo-gradle-plugin']
+    if (includedBuild || settings.settingsDir.name == 'android') {
+        // The root settings plugins also resolve their transitive classpath here.
+        // An explicit repository replaces Gradle's implicit plugin portal.
         addCentralMirror(settings.pluginManagement.repositories)
+        if (!includedBuild) settings.pluginManagement.repositories.gradlePluginPortal()
     }
 }
 

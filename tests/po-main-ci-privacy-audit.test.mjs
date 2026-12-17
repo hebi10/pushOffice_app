@@ -8,7 +8,10 @@ test('PO-MAIN-CI-FINAL public privacy page and store text are exactly synchroniz
   const publicPolicy = read('docs/privacy/index.html');
   const storeCopy = read('store-assets/privacy-policy-draft.ko.html');
   assert.equal(publicPolicy, storeCopy);
-  assert.match(publicPolicy, /최종 수정일: 2026년 11월 24일/);
+  assert.match(publicPolicy, /최종 수정일: 2026년 12월 17일/);
+  for (const notice of ['기본 7일', '권한 철회', '전용 달력', '전송 제목', '저장 메모와 출처']) {
+    assert.ok(publicPolicy.includes(notice), notice);
+  }
   assert.match(publicPolicy, /com\.hebi96\.pushOffice_app/);
   assert.match(publicPolicy, /asdlkj0104@gmail\.com/);
 });
@@ -52,4 +55,15 @@ test('data safety audit records old console answers as historical and requires l
   assert.match(evidence, /실제 UI 또는 인증된 API 결과를 확보하기 전에는/);
   assert.match(evidence, /기기 내 저장 자체는 Play의/);
   assert.match(evidence, /진단·기기 ID만 수집/);
+});
+
+test('Account deletion requests open a draft only after confirmation without inserting identity or tokens', () => {
+  const page = read('docs/privacy/index.html');
+  const panel = read('src/features/google/index.tsx');
+  const target = page.match(/id="account-deletion"[\s\S]*?href="(mailto:[^"]+)"/)?.[1];
+  assert.ok(target && panel.includes("Linking.openURL('" + target + "')"));
+  assert.equal(decodeURIComponent(target.split('?')[1]), 'subject=Push Office 앱 계정 삭제 요청');
+  assert.match(panel, /title="앱 계정 삭제 요청"[^>]*=>setPanel\('deleteRequest'\)/);
+  assert.match(panel, /onConfirm=[\s\S]*?account && panel==='deleteRequest'[^}]*?Linking\.openURL/);
+  assert.ok(panel.includes('메일 앱을 열 수 없어요'));
 });

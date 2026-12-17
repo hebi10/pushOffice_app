@@ -3,6 +3,8 @@
   "android": {
     "modules": [
       "expo.modules.pushoffice.PushOfficeNativeModule",
+      "expo.modules.pushoffice.InboxModule",
+      "expo.modules.pushoffice.GoogleCalendarModule",
       "expo.modules.pushoffice.PushOfficePlayUpdatesModule"
     ]
   }

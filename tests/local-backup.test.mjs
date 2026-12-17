@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { createLocalBackup, parseLocalBackup, MAX_LOCAL_BACKUP_LENGTH } from '../src/features/storage/localBackupCodec.mjs';
+import { planBackupMerge, createLocalBackup, parseLocalBackup, MAX_LOCAL_BACKUP_LENGTH } from '../src/features/storage/localBackupCodec.mjs';
 import { readFileSync } from 'node:fs';
 
 const sha256 = async value => createHash('sha256').update(value, 'utf8').digest('hex');
@@ -68,7 +68,7 @@ test('foreign app, unsupported version and mismatched checksums are rejected', a
   await assert.rejects(parseLocalBackup(JSON.stringify(foreign), sha256), /파일 형식이나 버전/);
 
   const newer = structuredClone(original);
-  newer.payload.version = 2;
+  newer.payload.version = 3;
   newer.sha256 = await digest(newer.payload);
   await assert.rejects(parseLocalBackup(JSON.stringify(newer), sha256), /파일 형식이나 버전/);
 
@@ -131,7 +131,7 @@ test('native restore uses SQLite transaction, preserves existing IDs and avoids 
   const store = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ScheduleStore.kt');
   const module = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/PushOfficeNativeModule.kt');
   const documents = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/LocalBackupDocuments.kt');
-  const ui = read('app/(tabs)/settings.tsx');
+  const ui = read('app/(tabs)/my.tsx');
   assert.match(store, /fun importBackupRecords/);
   assert.match(store, /db\.beginTransaction\(\)/);
   assert.match(store, /if \(get\(record\.id\) == null\)/);
@@ -142,4 +142,48 @@ test('native restore uses SQLite transaction, preserves existing IDs and avoids 
   assert.match(ui, /title="로컬 백업과 복원"/);
   assert.match(ui, /title="설정 적용"/);
   assert.doesNotMatch(module, /READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE/);
+});
+
+test('backup protects changed repeat slots and rejects ambiguous source links', async () => {
+  const before = {...appointment,repeatType:'weekly',excludedStarts:[]};
+  const at = before.startAt + 7*86400000;
+  const updated = {...before,excludedStarts:[at]};
+  const moved = {...before,id:'separate',repeatType:'none',startAt:at+7200000,endAt:null,originId:before.id,originAt:at};
+  const backup = await parseLocalBackup(await createLocalBackup([updated,moved],settings,sha256),sha256);
+  assert.equal(backup.schedules[1].originAt,at);
+  const plan = planBackupMerge([before],backup.schedules);
+  assert.equal(plan.changes.length,1);
+  assert.deepEqual(plan.changes[0].added,[at]);
+  assert.equal(planBackupMerge([updated,moved],backup.schedules).changes.length,0);
+  assert.equal(planBackupMerge([updated,moved],backup.schedules).newCount,0);
+  assert.equal(planBackupMerge([],backup.schedules).newCount,2);
+  assert.throws(()=>planBackupMerge([{...before,repeatType:'monthly'}],backup.schedules),/반복 기준/);
+  assert.throws(()=>planBackupMerge([updated,{...moved,id:'different'}],backup.schedules),/같은 회차/);
+  await assert.rejects(createLocalBackup([{...moved,originAt:null}],settings,sha256),/원본 회차/);
+  assert.equal(planBackupMerge([before],[updated,{...moved,originId:undefined,originAt:undefined}]).changes.length,1);
+});
+test('blank legacy region does not block export, settings can be excluded explicitly', async () => {
+  const restored = await parseLocalBackup(await createLocalBackup([appointment],{...settings,newsLanguage:''},sha256),sha256);
+  assert.equal(restored.settings.newsLanguage,'ko');
+  const file = await createLocalBackup([appointment],null,sha256);
+  assert.equal((await parseLocalBackup(file,sha256)).settings,null);
+  assert.ok(!file.includes('005930'));
+});
+
+test('confirmed memos and sources require opt-in, survive a round trip, and reject malformed data', async () => {
+  const memo = {id:'80bbab89-97b3-4f4a-b650-f957908ff555', title:'공유 자료', body:'첨부 확인',
+    sourceApp:'메신저', packageName:'test.chat', createdAt:now.getTime(), updatedAt:now.getTime(), scheduleId:null};
+  const extra = {memos:[{...memo, accessToken:'omit-me'}], sources:{[appointment.id]:'메신저'}, items:['raw-only']};
+  const text = await createLocalBackup([appointment], settings, sha256, now, extra);
+  assert.doesNotMatch(text,/omit-me|raw-only/);
+  const parsed = await parseLocalBackup(text,sha256);
+  assert.equal(parsed.version,2);
+  assert.deepEqual(parsed.memos,[memo]);
+  assert.equal(parsed.sources[appointment.id],'메신저');
+  const legacy = await createLocalBackup([appointment],settings,sha256,now);
+  assert.equal(JSON.parse(legacy).payload.version,1);
+  assert.equal(JSON.parse(legacy).payload.memos,undefined);
+  for (const memos of [[memo,memo],[{...memo,body:''}],[{...memo,updatedAt:-1}]]) {
+    await assert.rejects(createLocalBackup([],settings,sha256,now,{memos,sources:{}}), /메모/);
+  }
 });
