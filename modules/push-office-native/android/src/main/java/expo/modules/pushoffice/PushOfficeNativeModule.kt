@@ -215,6 +215,13 @@ class PushOfficeNativeModule : Module() {
         } catch (error: Exception) { promise.reject("OPEN_SUGGESTION", error.message, error) }
       }
     }
+    AsyncFunction("getInstalledVersion") {
+      @Suppress("DEPRECATION")
+      val info = context.packageManager.getPackageInfo(context.packageName, 0)
+      @Suppress("DEPRECATION")
+      val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+      (info.versionName ?: "Push Office") + " (" + code + ")"
+    }
     AsyncFunction("getQuickTileEnabled") {
       context.packageManager.getComponentEnabledSetting(ComponentName(context, ScheduleTileService::class.java)) !=
         PackageManager.COMPONENT_ENABLED_STATE_DISABLED
@@ -282,6 +289,9 @@ class PushOfficeNativeModule : Module() {
       context.getSharedPreferences("push_office_ui",android.content.Context.MODE_PRIVATE)
         .edit().putString("themeMode",mode).apply()
     }
+    AsyncFunction("getScheduleById") { id: String ->
+      ScheduleStore(context).use { it.get(id)?.toMap() }
+    }
     AsyncFunction("getSchedules") { ScheduleStore(context).use { it.all().map(ScheduleRecord::toMap) } }
     AsyncFunction("checkScheduleConflicts") Coroutine { value: Map<String, Any?>, ignoreOccurrenceAt: Double? ->
       withContext(Dispatchers.IO) {
@@ -304,15 +314,20 @@ class PushOfficeNativeModule : Module() {
     AsyncFunction("saveSchedule") { value: Map<String, Any?> -> ScheduleSerial.withLock {
       val draft = ScheduleRecord.fromMap(value)
       val previous = ScheduleStore(context).use { it.get(draft.id) }
+      if (value.containsKey("expectedUpdatedAt")) {
+        require(previous?.updatedAt == ScheduleOccurrences.epoch(value["expectedUpdatedAt"])) {
+          "일정이 변경되었습니다. 최신 일정을 확인해 주세요."
+        }
+      }
       // A normal form save may not reopen a completed row from a stale UI snapshot.
-      val saved = ScheduleRuntime.save(context, draft.copy(completedAt = previous?.completedAt, excludedStarts = previous?.excludedStarts ?: emptyList()))
+      val saved = ScheduleRuntime.save(context, draft.copy(originId = previous?.originId, originAt = previous?.originAt, completedAt = previous?.completedAt, excludedStarts = previous?.excludedStarts ?: emptyList()))
       saved.record.toMap() + saved.sync.toMap()
     } }
-    AsyncFunction("importBackupSchedules") { values: List<Map<String, Any?>> -> ScheduleSerial.withLock {
+    AsyncFunction("importBackupSchedules") { values: List<Map<String, Any?>>, approvals: List<Map<String, Any?>> -> ScheduleSerial.withLock {
       val records = values.map(ScheduleRecord::fromMap)
-      val imported = ScheduleStore(context).use { it.importBackupRecords(records) }
-      val alarmsReady = ScheduleRuntime.changed(context).alarmsReady
-      mapOf("imported" to imported, "alarmsReady" to alarmsReady)
+      val approved = approvals.associate { (it["id"] as String) to ScheduleOccurrences.epoch(it["version"]) }
+      val imported = ScheduleStore(context).use { it.importBackupRecords(records, approved) }
+      ScheduleRuntime.changed(context).toMap() + ("imported" to imported)
     } }
     AsyncFunction("importSchedules") { values: List<Map<String, Any?>> -> ScheduleSerial.withLock {
       // Existing ids win: rerunning legacy import cannot overwrite an edited local record.
@@ -358,5 +373,6 @@ fun ScheduleRecord.toMap(): Map<String, Any?> = mapOf(
   "notificationEnabled" to notificationEnabled, "notificationId" to notificationId,
   "sourceText" to sourceText, "createdAt" to createdAt, "updatedAt" to updatedAt, "anchorZone" to anchorZone,
   "location" to location, "meetingUrl" to meetingUrl, "notes" to notes, "category" to category,
-  "reminderOffsets" to reminderOffsets, "completedAt" to completedAt, "excludedStarts" to excludedStarts
+  "reminderOffsets" to reminderOffsets, "completedAt" to completedAt, "excludedStarts" to excludedStarts,
+  "originId" to originId, "originAt" to originAt
 )

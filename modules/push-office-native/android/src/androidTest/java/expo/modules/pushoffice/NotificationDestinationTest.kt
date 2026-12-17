@@ -17,6 +17,13 @@ class NotificationDestinationTest {
     assertEquals(listOf("회의/with space?#"), intent.data?.pathSegments)
     assertTrue(intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP != 0)
   }
+  @Test fun recurringDestinationPreservesOriginalStartAndEncodedId() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val uri = ReminderNotifications.openIntent(context, "회의/with space?#", 1797206400000L).data!!
+    assertEquals("schedule-occurrence", uri.host)
+    assertEquals("회의/with space?#", uri.getQueryParameter("id"))
+    assertEquals("1797206400000", uri.getQueryParameter("at"))
+  }
   @Test fun dailyBriefingDeliberatelyOpensHome() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     assertEquals("pushofficeapp:///", ReminderNotifications.openIntent(context, null).dataString)

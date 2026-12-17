@@ -20,7 +20,7 @@ import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-internal data class WidgetEvent(val id: String, val time: String, val title: String, val location: String? = null)
+internal data class WidgetEvent(val id: String, val time: String, val title: String, val location: String? = null, val occurrenceAt: Long? = null)
 
 internal object ScheduleWidgetViews {
   fun create(context: Context, agenda: Boolean, events: List<WidgetEvent>, options: Bundle): RemoteViews {
@@ -84,6 +84,7 @@ internal object ScheduleWidgetViews {
         setTextViewText(row, event?.let { eventText(it, agenda, accent) } ?: empty)
         setContentDescription(row, event?.let { "${it.time}, ${it.title}${it.location?.let { place -> ", 장소 $place" } ?: ""}" } ?: if (agenda) "오늘 예정된 일정이 없습니다." else "예정된 일정이 없습니다.")
         setOnClickPendingIntent(row, when {
+          event?.occurrenceAt != null -> pending(context, ReminderNotifications.openIntent(context, event.id, event.occurrenceAt))
           event != null -> pending(context, eventIntent(context, event.id))
           visible -> pending(context, entryIntent(context, "chooser"))
           else -> null

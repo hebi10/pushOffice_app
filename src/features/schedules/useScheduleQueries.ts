@@ -34,11 +34,11 @@ export function useSchedules() {
 export function useMonthSchedules(year: number, month: number, enabled = true) {
   const uid = useAppSelector((s) => s.auth.uid);
   const start = new Date(year, month - 1, 1, 0, 0, 0);
-  const end = new Date(year, month, 0, 23, 59, 59);
+  const end = new Date(year, month, 0, 23, 59, 59, 999);
 
   return useQuery<ScheduleDoc[]>({
     queryKey: [QUERY_KEY, 'month', uid, year, month],
-    queryFn: () => (uid ? getSchedulesByRange(uid, start, end) : Promise.resolve([])),
+    queryFn: () => (uid ? getSchedulesByRange(uid, start, end, true) : Promise.resolve([])),
     enabled: !!uid && enabled,
   });
 }
@@ -49,7 +49,7 @@ export function useWeekSchedules(selected: string, enabled: boolean) {
   const { start, end } = weekBounds(selected);
   return useQuery<ScheduleDoc[]>({
     queryKey: [QUERY_KEY, 'week', uid, weekDateKeys(selected)[0]],
-    queryFn: () => uid ? getSchedulesByRange(uid, start, end) : Promise.resolve([]),
+    queryFn: () => uid ? getSchedulesByRange(uid, start, end, true) : Promise.resolve([]),
     enabled: !!uid && enabled,
   });
 }
