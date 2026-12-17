@@ -6,7 +6,7 @@ def addCentralMirror = { handler ->
             name = 'PushOfficeCentralMirror'
             url = 'https://maven-central.storage-download.googleapis.com/maven2/'
             content {
-                // Only Central dependencies, not Android SDKs, local builds or Gradle marker plugins.
+                // Only Central dependencies, not Android SDKs or local builds.
                 excludeGroupByRegex('com[.]android([.].*)?')
                 excludeGroupByRegex('androidx([.].*)?')
                 // com.google.android:annotations (gRPC) and React/Hermes AARs are on Central.
@@ -15,7 +15,8 @@ def addCentralMirror = { handler ->
                 excludeModule('com.facebook.react', 'react-native-gradle-plugin')
                 excludeGroupByRegex('expo([.].*)?')
                 excludeGroupByRegex('org[.]gradle([.].*)?')
-                excludeModuleByRegex('.*', '.*[.]gradle[.]plugin')
+                // Expo resolves these two Kotlin marker POMs from Central during configuration.
+                excludeModuleByRegex('^(?!org[.]jetbrains[.]kotlin[.]plugin[.](compose|serialization)$).*', '.*[.]gradle[.]plugin')
             }
         }
     }

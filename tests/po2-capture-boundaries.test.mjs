@@ -36,3 +36,14 @@ test('PO2 example mode is limited to screenshot QA and Google ID is passed to bo
     assert.match(workflow,/EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: \$\{\{ vars\.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID \}\}/);
   }
 });
+
+test('Expo Kotlin plugin markers can use the Central mirror without opening other marker groups',()=>{
+  const script=read('.github/ci/kotlin-compiler-mirror.init.gradle');
+  const blocked=new RegExp(script.match(/excludeModuleByRegex\('([^']+)', '.*gradle.*plugin'/)[1]);
+  for (const id of ['compose','serialization']) {
+    assert.equal(blocked.test('org.jetbrains.kotlin.plugin.'+id),false);
+  }
+  for (const group of ['com.android.application','expo','org.jetbrains.kotlin.plugin.compose.test','org.gradle']) {
+    assert.equal(blocked.test(group),true);
+  }
+});
