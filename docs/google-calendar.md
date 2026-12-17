@@ -8,7 +8,11 @@
 
 과거 버전의 일정 복구는 기기에 남아 있는 기본 Firebase 세션의 UID로 기존 Firestore 기록을 읽는다. 새 로그인은 같은 프로젝트의 이름이 지정된 SDK 인스턴스에서 처리해 저장된 이전 세션을 교체하지 않는다. 별도 복구 계정을 만들거나 기존 계정과 자동 병합하지 않는다. 기기 일정과 메모는 기기 단위로 유지하며 계정별로 분리하는 범위는 Google 일정과 전송 정보다.
 
-## 별도 승인 후 확인할 설정
+## 빌드 연결과 검증 조건
+
+- 2026-12-17 기준 Firebase Google 로그인 제공자, Android 패키지, Play 앱 서명 SHA-1 및 SHA-256, Calendar API 사용 설정을 확인했다. OAuth 권한 심사와 실제 사용자 동의 결과는 별도로 확인한다.
+- GitHub Actions는 Firebase 웹 SDK의 API 키를 저장소 Secret으로, 나머지 공개 설정 4개를 Variables로 읽는다. PR에서는 키를 전달하지 않는다. 앱에 번들되는 공개 설정이므로 서버 인증 정보로 사용하지 않는다. 서명 빌드는 설정이 하나라도 누락되면 중단한다.
+- PR 화면 검증은 격리된 디버그 서명으로 실행한다. Google 계정 검증은 등록된 Play 서명과 일치하는 설치본에서 별도로 수행한다.
 
 - 같은 Firebase 프로젝트에서 Google 로그인 제공자와 지원 이메일, 테스트 앱 등록 상태를 확인한다. 기존 JS SDK 설정인 `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_APP_ID`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`을 빌드 변수로 연결한다. 공개 앱 설정만 사용한다. Admin SDK 키·OAuth 비밀값은 사용하지 않는다.
 - [Firebase의 Android Google 로그인](https://firebase.google.com/docs/auth/android/google-signin) 및 [기존 Google 인증 정보를 이용한 JS SDK 로그인](https://firebase.google.com/docs/auth/web/google-signin)을 참조한다. 앱 계정이 생성될 수 있으므로 공개 전에 계정 삭제 경로와 개인정보 안내를 검토한다.

@@ -37,7 +37,14 @@ test('PO2 account restoration is gated on Firebase and does not replace legacy r
   assert.doesNotMatch(service,/signInAnonymously|linkWithCredential|getFirebaseDb|PROFILE_KEY|JSON.stringify\(account\)/);
   for (const workflow of ['android-release','ui-screenshots','ui-validation']) {
     const source=read('.github/workflows/'+workflow+'.yml');
-    for (const name of ['API_KEY','AUTH_DOMAIN','APP_ID','PROJECT_ID']) {
+    assert.ok(source.includes('secrets.EXPO_PUBLIC_FIREBASE_API_KEY'));
+    assert.ok(!source.includes('vars.EXPO_PUBLIC_FIREBASE_API_KEY'));
+    if (workflow==='ui-validation') {
+      const keyLines=source.split('\n').filter(line=>line.includes('secrets.EXPO_PUBLIC_FIREBASE_API_KEY'));
+      assert.ok(keyLines.every(line=>line.includes("github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.")));
+    }
+    if (workflow==='android-release') assert.match(source,/if: inputs.mode == 'build'[\s\S]*Missing build setting/);
+    for (const name of ['AUTH_DOMAIN','APP_ID','PROJECT_ID']) {
       assert.ok(source.includes('vars.EXPO_PUBLIC_FIREBASE_'+name));
     }
   }
