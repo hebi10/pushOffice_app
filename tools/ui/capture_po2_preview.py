@@ -1,4 +1,4 @@
-"""Read only the fresh CI emulator. No accounts, permissions or live notification fixtures."""
+"""Exercise a fresh CI emulator. No accounts, permissions or live notification fixtures."""
 import hashlib
 import io
 import json
@@ -67,6 +67,41 @@ def capture(name, label):
     print("Captured", name, flush=True)
 
 
+def check_picker():
+    picker = "알림을 읽을 앱 선택"
+    tap(picker)
+    capture("06a-picker-light", "전체 선택")
+    tap("전체 선택")
+    tap("닫기")
+    tap("테마 설정")
+    tap("어두운 테마")
+    time.sleep(5)
+    tap(picker)
+    capture("06b-picker-dark", "총 0개 선택")
+    tap("전체 선택")
+    capture("06c-picker-all", "전체 해제")
+    # locate() updates the hierarchy before every screenshot.
+    tree = ET.fromstring(adb("exec-out", "cat", "/sdcard/po2.xml"))
+    total = int(re.search(r"총 (\d+)개 선택", ET.tostring(tree, encoding="unicode"))[1])
+    if total < 2:
+        raise RuntimeError("Bulk selection did not include the installed apps")
+    tap("앱 검색")
+    adb("shell", "input", "text", "com.android.settings")
+    locate("검색 결과 1개 중 1개 선택")
+    tap("결과 해제")
+    remaining = f"총 {total - 1}개 선택"
+    capture("06d-picker-filtered", remaining)
+    tap("저장")
+    tap(picker)
+    locate(remaining)
+    tap("전체 해제")
+    locate("총 0개 선택")
+    tap("저장")
+    tap("테마 설정")
+    tap("밝은 테마")
+    time.sleep(5)
+
+
 def main():
     sha = os.environ["PREVIEW_SHA"]
     if (os.environ.get("GITHUB_ACTIONS") != "true" or not re.fullmatch("[a-f0-9]{40}", sha)
@@ -97,6 +132,7 @@ def main():
         locate("Google로 로그인")
         tap("설정", bottom=True)
         capture("06-settings", "알림 수집 및 필터")
+        check_picker()
         tap("홈", bottom=True)
         tap("예시로 체험")
         capture("07-home-example", "주간 미팅")
@@ -107,8 +143,8 @@ def main():
         capture("08-review-example", "알림 정리 미리보기")
         tap("항공편 탑승 수속 유형 변경")
         capture("09-review-time", "시간 (24시간제)")
-        if len(CAPTURES) != 12 or len({row["sha256"] for row in CAPTURES}) != 12:
-            raise RuntimeError("Each of the twelve Android screens needs distinct evidence")
+        if len(CAPTURES) != 16 or len({row["sha256"] for row in CAPTURES}) != 16:
+            raise RuntimeError("Each of the sixteen Android screens needs distinct evidence")
         complete = True
     except Exception:
         (OUT / "failure.png").write_bytes(adb("exec-out", "screencap", "-p"))

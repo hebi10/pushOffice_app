@@ -70,8 +70,21 @@ test('10-C text fields, settings groups, status text and switches share neutral 
   assert.match(settings, /accessibilityRole="radio"/);
   assert.match(settings, /accessibilityState=\{\{ checked: selected \}\}/);
   for (const source of [shared, settings]) {
-    assert.match(source, /trackColor=\{\{ false: colors\.textSecondary, true: colors\.primary \}\}/);
-    assert.match(source, /thumbColor=\{value \? colors\.onPrimary : colors\.surface\}/);
+    assert.match(source, /trackColor=\{\{ false: colors\.switchOff, true: colors\.switchOn \}\}/);
+    assert.match(source, /thumbColor=\{colors\.switchThumb\}/);
+  }
+});
+
+test('switch thumbs and tracks remain visible on the dark sheet in both states', () => {
+  const dark = palette('darkColors');
+  assert.ok(contrast(dark.switchThumb, dark.surface) >= 3);
+  for (const mode of ['darkColors', 'lightColors']) {
+    const colors = palette(mode);
+    assert.notEqual(colors.switchOn, colors.switchOff);
+    for (const track of [colors.switchOn, colors.switchOff]) {
+      assert.ok(contrast(colors.switchThumb, track) >= 3);
+      assert.ok(contrast(track, colors.surface) >= 3);
+    }
   }
 });
 
