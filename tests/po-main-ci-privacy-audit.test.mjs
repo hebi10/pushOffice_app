@@ -8,8 +8,9 @@ test('PO-MAIN-CI-FINAL public privacy page and store text are exactly synchroniz
   const publicPolicy = read('docs/privacy/index.html');
   const storeCopy = read('store-assets/privacy-policy-draft.ko.html');
   assert.equal(publicPolicy, storeCopy);
-  assert.match(publicPolicy, /최종 수정일: 2026년 12월 17일/);
-  for (const notice of ['기본 7일', '권한 철회', '전용 달력', '전송 제목', '저장 메모와 출처']) {
+  assert.match(publicPolicy, /최종 수정일: 2026년 12월 18일/);
+  for (const notice of ['기본 7일', '권한 철회', '전용 달력', '전송 제목', '저장 메모와 출처',
+    '채팅방별로 분류', '사진 미리보기 저장', '두 항목이 켜진 상태', '두 제한을 모두 해제하면']) {
     assert.ok(publicPolicy.includes(notice), notice);
   }
   assert.match(publicPolicy, /com\.hebi96\.pushOffice_app/);
