@@ -46,13 +46,26 @@ internal class InboxAttachment(private val context: Context) {
       val text = latest.text?.toString()
       if (!text.isNullOrBlank() && !InboxAttachmentPolicy.visible(text, keywords)) return Extra()
     }
-    val label = n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
-      ?.takeIf { it.isNotEmpty() } ?: title.trim().takeUnless { style?.isGroupConversation == true }
+    val conversation = n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
+      ?.takeIf { it.isNotEmpty() }
+    // A group member is not the group. Prefer the conversation title and never use an
+    // individual participant's name for a group with no title.
+    val sender = if (groups && conversation == null && style?.isGroupConversation != true)
+      latest?.person?.name?.toString()?.trim()?.takeIf { it.isNotEmpty() } else null
+    val label = conversation ?: sender ?: title.trim().takeUnless { style?.isGroupConversation == true }
     if (!label.isNullOrEmpty() && !InboxAttachmentPolicy.visible(label, keywords)) return Extra()
-    val id = channelId ?: n.shortcutId?.takeIf { latest != null }
-    val key = if (groups && !label.isNullOrBlank() && label.length <= 120)
-      InboxAttachmentPolicy.roomKey(pkg, style?.user?.key ?: style?.user?.uri, id) else null
-    val fields = Extra(key, label?.takeIf { key != null }, latest?.timestamp?.takeIf { groups }?.toString())
+    val id = channelId?.takeIf { it.isNotBlank() } ?: n.shortcutId?.takeIf { latest != null }
+    val account = style?.user?.key ?: style?.user?.uri
+    val key = when {
+      !groups || (account?.length ?: 0) > 1024 -> null
+      !id.isNullOrBlank() -> InboxAttachmentPolicy.roomKey(pkg, account, id)
+      label.isNullOrBlank() || label.length > 120 -> null
+      conversation != null || sender != null -> InboxConversation.nameKey(pkg, label, account)
+      // Plain messenger titles are already in the archive. Resolve them at read time for old and new rows alike.
+      else -> null
+    }
+    val fields = Extra(key, label?.takeIf { key != null && it.isNotBlank() && it.length <= 120 },
+      latest?.timestamp?.takeIf { groups }?.toString())
     if (!images) return fields
     if (latest != null) {
       val uri = latest.dataUri?.takeIf { latest.dataMimeType in imageTypes && it.scheme == "content" &&

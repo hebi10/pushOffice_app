@@ -65,6 +65,96 @@ class InboxStoreDeviceTest {
     assertEquals(0,InboxQuery.read(db, request + ("search" to "%")).total)
   }
 
+  @Test fun messengerHistoryGroupsBeforePagingWithoutChangingStoredNotifications() {
+    SQLiteDatabase.create(null).use { db ->
+      db.execSQL("CREATE TABLE schedules(id TEXT)")
+      InboxStore.createTables(db)
+      InboxStore.upgradeArchive(db)
+      val kakao = "com.kakao.talk"
+      val instagram = "com.instagram.android"
+      fun add(pkg: String, title: String, body: String, at: Int, key: String? = null, name: String? = null) {
+        db.execSQL("""INSERT INTO inbox_items(id,fingerprint,sourceApp,packageName,title,body,receivedAt,kind,
+          suggestedTitle,roomKey,roomName) VALUES(?,?,?,?,?,?,?,'memo','',?,?)""",
+          arrayOf(at, at, if (pkg == kakao) "카카오톡" else "Instagram", pkg, title, body, at, key, name))
+      }
+      add(kakao, "민지", "첫 약속", 1)
+      for (n in 2..32) add(kakao, "민지", "다음 약속", n)
+      add(kakao, "준호", "다른 약속", 33)
+      add(kakao, "카카오톡", "새 메시지가 있습니다", 34)
+      add(instagram, "Instagram", "민지: 안녕", 35)
+      add(instagram, "민지", "반가워요", 36)
+      db.execSQL("UPDATE inbox_items SET state='ignore' WHERE id='2'")
+      db.execSQL("INSERT INTO inbox_photos(id,jpeg) VALUES('1',?)", arrayOf<Any>(byteArrayOf(1,2,3)))
+      val used = InboxStore.usage(db)
+      val apps = InboxQuery.read(db, mapOf("mode" to "apps"))
+      assertEquals(2, apps.total)
+      assertTrue(apps.groups.all { it["hasRooms"] == true })
+      val archive = mapOf("source" to kakao, "mode" to "rooms")
+      val groups = InboxQuery.read(db, archive).groups
+      assertEquals(listOf(1, 1, 32), groups.map { it["count"] })
+      assertEquals(31, groups.last()["pending"])
+      val latest = groups.last()["latest"] as Map<*, *>
+      assertEquals("민지", latest["roomName"])
+      val key = latest["roomKey"] as String
+      assertTrue(key.startsWith("name:"))
+      val detail = archive + mapOf("mode" to "items", "room" to key)
+      val last = InboxQuery.read(db, detail + ("page" to 9999))
+      assertEquals(32, last.total)
+      assertEquals(2, last.page)
+      assertEquals(listOf("2", "1"), last.items.map { it["id"] })
+      assertEquals("1", InboxQuery.read(db, detail + ("photos" to true)).items.single()["id"])
+      assertEquals("1", InboxQuery.read(db, detail + ("search" to "첫 약속")).items.single()["id"])
+      assertEquals("34", InboxQuery.read(db, detail + ("room" to "")).items.single()["id"])
+      val other = InboxQuery.read(db, archive + ("source" to instagram)).groups.single()
+      assertEquals(2, other["count"])
+      assertNotEquals(key, (other["latest"] as Map<*, *>)["roomKey"])
+      assertEquals(0, InboxQuery.read(db, detail + ("source" to instagram)).total)
+      assertEquals(0, InboxQuery.read(db, archive, grouping = false).total)
+      assertEquals(0, InboxQuery.read(db, detail, grouping = false).total)
+      assertEquals(34, InboxQuery.read(db, archive + ("mode" to "items"), grouping = false).total)
+      assertEquals(used, InboxStore.usage(db))
+      assertEquals(36L, db.count("inbox_items WHERE roomKey IS NULL AND roomName IS NULL"))
+      assertEquals(1L, db.count("inbox_photos"))
+    }
+  }
+
+  @Test fun olderTitlesJoinOnlyAnUnambiguousRoomAndSearchDoesNotMergeNamesakes() {
+    SQLiteDatabase.create(null).use { db ->
+      db.execSQL("CREATE TABLE schedules(id TEXT)")
+      InboxStore.createTables(db)
+      InboxStore.upgradeArchive(db)
+      val pkg = "org.telegram.messenger"
+      fun add(at: Long, key: String?) {
+        val id = db.sample(at)
+        db.execSQL("UPDATE inbox_items SET packageName=?,title='유진',roomKey=?,roomName=?,body=? WHERE id=?",
+          arrayOf(pkg, key, key?.let { "유진" }, "알림 $at", id))
+      }
+      val req = mapOf("mode" to "rooms", "source" to pkg)
+      add(1, null)
+      add(2, "room-a")
+      assertEquals(2, InboxQuery.read(db, req).groups.single()["count"])
+      val room = req + mapOf("mode" to "items", "room" to "room-a")
+      assertEquals(2, InboxQuery.read(db, room).total)
+      add(3, "room-b")
+      assertEquals(3, InboxQuery.read(db, req).total)
+      assertEquals(1, InboxQuery.read(db, room).total)
+      val historical = InboxQuery.read(db, req + ("search" to "알림 1")).groups.single()
+      val key = (historical["latest"] as Map<*, *>)["roomKey"] as String
+      assertTrue(key.startsWith("name:"))
+      assertEquals("알림 1", InboxQuery.read(db, room + ("room" to key)).items.single()["body"])
+      // A name-only MessagingStyle record without an account is as ambiguous as
+      // a legacy title, even when both kinds arrive after the real room.
+      add(4, InboxConversation.nameKey(pkg, "유진"))
+      assertEquals(2, InboxQuery.read(db, room + ("room" to key)).total)
+      db.execSQL("UPDATE inbox_items SET roomKey='room-a' WHERE roomKey='room-b'")
+      assertEquals(4, InboxQuery.read(db, room).total)
+      assertEquals(1, InboxQuery.read(db, req).total)
+      add(5, InboxConversation.nameKey(pkg, "유진", "separate-account"))
+      assertEquals(3, InboxQuery.read(db, req).total)
+      assertEquals(2, InboxQuery.read(db, room).total)
+    }
+  }
+
   @Test fun upgradingFromV6PreservesSchedulesAndDoesNotImportOldCandidates() {
     SQLiteDatabase.create(null).use { db ->
       db.execSQL("CREATE TABLE schedules(id TEXT, originId TEXT)")

@@ -9,7 +9,7 @@ internal object InboxAttachmentPolicy {
   private val separators = Regex("""[\s\p{Z}\p{Cf}\p{P}]+""")
   private val concealed = Regex(
     """(?:한번|1회|일회)(?:만|용|보기|볼수|열람)|사라지|사라질|휘발성|비공개|비밀채팅|숨겨|숨김|""" +
-    """보려면(?:잠금|앱)|잠금해제|내용을표시할수없|새(?:로운)?(?:알림|메시지)가?있습니다|""" +
+    """보려면(?:잠금|앱)|잠금해제|내용을표시할수없|새(?:로운)?(?:알림|메시지)[이가]?있습니다|""" +
     """viewonce|onetime|disappearing|vanishmode|contenthidden|hiddencontent|newmessage$|unlocktoview|""" +
     """프로필(?:사진|이미지)|사진에좋아요|profile(?:image|photo|picture)|likedyourphoto""",
     RegexOption.IGNORE_CASE)

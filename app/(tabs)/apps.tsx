@@ -4,14 +4,14 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { BackHandler, FlatList, Pressable, Text, View } from 'react-native';
 import { AssistantButton, AssistantTextField, assistantStyles as s } from '@/src/components/AssistantUI';
 import { useTheme } from '@/src/contexts/ThemeContext';
-import { archiveBack, archiveRequest, archiveRoot, changeArchive, openArchiveGroup, roomLabel } from '@/src/features/inbox/ConversationNavigation';
+import { archiveBack, archiveRequest, archiveRoot, changeArchive, openArchiveGroup, roomLabel, syncGroupingPreference } from '@/src/features/inbox/ConversationNavigation';
 import { InboxPager } from '@/src/features/inbox/InboxPager';
 import { InboxPhoto } from '@/src/features/inbox/InboxPhoto';
 import { AppLabel, Badge, IconButton, LoadState, Notice, NotificationCard, Sheet, styles } from '@/src/features/inbox/InboxUI';
 import { sampleInbox } from '@/src/features/inbox/InboxPreview';
 import { MemoEditor } from '@/src/features/inbox/MemoEditor';
 import type { InboxItem, InboxMemo } from '@/src/features/inbox/native';
-import { retentionLabel } from '@/src/features/inbox/retention';
+import { conversationGroupingEnabled, retentionLabel } from '@/src/features/inbox/retention';
 import { ReviewSheet } from '@/src/features/inbox/ReviewSheet';
 import { groupByPackage } from '@/src/features/inbox/review';
 import { useInbox, useRetainedReview } from '@/src/features/inbox/useInbox';
@@ -68,12 +68,18 @@ export default function AppsScreen() {
   },[view,reset]);
   useEffect(()=>{
     if (examples) return;
-    if (error || (data && (!data.accessGranted || !data.settings.enabled || (app?.canGroup && !data.settings.conversations)))) {
+    if (error || (data && (!data.accessGranted || !data.settings.enabled))) {
       setReview(null); setDetail(null);
       if (app) reset(false);
       return;
     }
     if (data) {
+      const enabled = conversationGroupingEnabled(data.settings);
+      if (app?.canGroup && app.groupingEnabled !== enabled) {
+        setReview(null); setDetail(null);
+        setArchive(current=>syncGroupingPreference(current,enabled));
+        return;
+      }
       const ids = new Set(data.items.map(row => row.id));
       setDetail(current => current && !ids.has(current.id) ? null : current);
     }
@@ -109,7 +115,7 @@ export default function AppsScreen() {
       return <Pressable accessibilityRole="button" accessibilityHint={rooms?'채팅방 알림 열기':'앱별 기록 열기'} style={card}
         onPress={()=>{
           if (examples) setReview(examples.filter(row=>row.packageName===latest.packageName));
-          else if (data) setArchive(openArchiveGroup({...archive,page:data.page},latest,!!item.hasRooms,data.settings.conversations));
+          else if (data) setArchive(openArchiveGroup({...archive,page:data.page},latest,!!item.hasRooms,conversationGroupingEnabled(data.settings)));
         }}>
         <View style={styles.row}>
           {rooms ? <Text style={[styles.flex,uiTypography.sectionTitle,{color:colors.text}]} numberOfLines={2}>{roomLabel(latest)}</Text> :
@@ -121,6 +127,7 @@ export default function AppsScreen() {
           {pending>0 && <View style={[styles.badge,{backgroundColor:colors.primaryLight}]}>
             <Text style={[s.subtitle,{fontWeight:'600',color:colors.text}]}>{'미정리 '+pending}</Text>
           </View>}
+          {rooms && latest.roomKey?.startsWith('name:') && <Notice>이름으로 묶음</Notice>}
           {rooms && <Notice>{dayjs(latest.receivedAt).format('M월 D일 HH:mm')}</Notice>}
         </View>}
         <Text style={[s.body,{color:colors.text}]} numberOfLines={1}>{latest.body || (latest.hasImage ? '사진' : latest.title)}</Text>
@@ -157,10 +164,21 @@ export default function AppsScreen() {
               <Text accessibilityRole="header" style={[uiTypography.sectionTitle,{color:colors.text}]}>{room?.name ?? app.name}</Text>
             </View>
           </View>
-          {app.canGroup && !room && <ArchiveTabs labels={['채팅방별','전체 알림']} second={!rooms}
-            select={all=>setArchive(changeArchive(archive,{view:all?'items':'rooms'}))} />}
-          {rooms && !request.search && data.groups.length===1 && !data.groups[0].latest.roomKey &&
-            <Notice>알림에 채팅방 정보가 없어 기타 알림에 모았어요. 전체 알림에서 시간순으로 볼 수 있어요.</Notice>}
+          {app.canGroup && !room && <>
+            <ArchiveTabs labels={['채팅방별','전체 알림']} second={!rooms}
+              select={all=>{
+                if (!all && !app.groupingEnabled) {
+                  router.navigate({pathname:'/(tabs)/settings',params:{inboxPanel:'conversations'}});
+                  return;
+                }
+                setArchive(changeArchive(archive,{view:all?'items':'rooms'}));
+              }} />
+            {!app.groupingEnabled && <Notice>분류가 꺼져 있어요. ‘채팅방별’을 누르면 설정이 열려요.</Notice>}
+          </>}
+          {(room?.key==='' || (rooms && data.groups.some(group=>!group.latest.roomKey))) &&
+            <Notice>채팅방과 보낸 사람을 알 수 없는 알림은 ‘기타 알림’에 모아요.</Notice>}
+          {room?.key.startsWith('name:') &&
+            <Notice>채팅방 정보가 없어 같은 이름으로 묶었어요. 이름이 같은 다른 사람의 알림도 있을 수 있어요.</Notice>}
           {room && <Pressable accessibilityRole="checkbox" accessibilityState={{checked:photos}}
             style={[styles.touch,styles.row,{alignSelf:'flex-start'}]}
             onPress={()=>setArchive(changeArchive(archive,{photos:!photos}))}>
@@ -170,7 +188,7 @@ export default function AppsScreen() {
         </>}
         {search && <AssistantTextField label={memos?'저장된 메모 검색':rooms?'채팅방 검색':'알림 검색'}
           value={archive.search ?? ''} onChangeText={value=>setArchive(current=>changeArchive(current,{search:value}))}
-          placeholder={rooms?'채팅방 이름, 제목 또는 내용':app?'제목 또는 내용':'앱 이름, 제목 또는 내용'} />}
+          placeholder={rooms?'채팅방, 보낸 사람, 제목 또는 내용':app?'제목 또는 내용':'앱 이름, 제목 또는 내용'} />}
       </View>}
       ListEmptyComponent={!data ? <LoadState error={error} refresh={refresh} /> :
         <View style={card}>

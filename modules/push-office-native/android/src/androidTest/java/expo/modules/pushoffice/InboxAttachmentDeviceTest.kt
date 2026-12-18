@@ -41,6 +41,40 @@ class InboxAttachmentDeviceTest {
     assertEquals(InboxAttachment.Extra(), read(n, groups = false, pictures = false))
   }
 
+  @Test fun missingConversationIdUsesTheLatestSenderOnlyForDirectMessages() {
+    fun message(group: Boolean, room: String? = null) = NotificationCompat.Builder(context, "synthetic-chat")
+      .setStyle(NotificationCompat.MessagingStyle(Person.Builder().setName("나").setKey("account-a").build())
+        .apply { if (room != null) setConversationTitle(room) }
+        .setGroupConversation(group)
+        .addMessage("이전", 15L, Person.Builder().setName("지수").build())
+        .addMessage("안녕", 20L, Person.Builder().setName("민지").build()))
+      .build()
+    fun extra(n: Notification, channel: String? = null, exclude: Set<String> = emptySet()) =
+      images.collect(n, "chat.example", channel, "새 대화", "안녕", exclude, true, false, 10, 20)
+    val direct = message(false)
+    val sender = extra(direct)
+    assertEquals("민지", sender.roomName)
+    assertEquals(InboxConversation.nameKey("chat.example", "민지", "account-a"), sender.roomKey)
+    assertNull(extra(direct, exclude = setOf("민지")).roomKey)
+    assertEquals(InboxAttachmentPolicy.roomKey("chat.example", "account-a", "room-1"),
+      extra(direct, "room-1").roomKey)
+    val group = extra(message(true, "가족 모임"))
+    assertEquals("가족 모임", group.roomName)
+    assertEquals(InboxConversation.nameKey("chat.example", "가족 모임", "account-a"), group.roomKey)
+    assertNull(extra(message(true)).roomKey)
+    val unnamed = extra(message(true), "room-2")
+    assertEquals(InboxAttachmentPolicy.roomKey("chat.example", "account-a", "room-2"), unnamed.roomKey)
+    assertNull(unnamed.roomName)
+    assertNull(read(direct, groups = false).roomKey)
+    assertNull(read(direct, groups = false).roomName)
+  }
+
+  @Test fun aMessageCategoryAloneDoesNotTurnAnotherAppIntoAMessenger() {
+    val n = NotificationCompat.Builder(context, "synthetic-chat")
+      .setCategory(Notification.CATEGORY_MESSAGE).setContentTitle("민지").build()
+    assertNull(read(n).roomKey)
+  }
+
   @Test fun aPlainIconOrUnrelatedPromotionCannotBecomeAChatPhoto() {
     val bitmap = Bitmap.createBitmap(360, 240, Bitmap.Config.ARGB_8888)
     try {

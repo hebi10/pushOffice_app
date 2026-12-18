@@ -136,6 +136,8 @@ internal object InboxStore {
       val settings = InboxSettings.reconcile(context, db)
       val granted = NotificationSuggestionStore.accessGranted(context)
       val active = granted && settings.session != null
+      if (!active || !settings.preferredConversations || (query["mode"] != "rooms" && query["room"] == null))
+        InboxRoomView.clear()
       // Calendar, legacy backup and My use the original read without notification rows.
       val metadata = query.isEmpty()
       val memos = if (metadata) db.rows("SELECT * FROM inbox_memos ORDER BY createdAt DESC") else emptyList()
@@ -144,7 +146,7 @@ internal object InboxStore {
       }
       val organized = db.rawQuery("SELECT organized FROM inbox_stats", null).use { it.moveToFirst(); it.getLong(0) }
       val page = if (query["mode"] != "settings" && (active || query["mode"] == "memos"))
-        InboxQuery.read(db, query) else InboxQuery.Page()
+        InboxQuery.read(db, query, grouping = settings.preferredConversations) else InboxQuery.Page()
       mapOf("settings" to settings.toMap(), "accessGranted" to granted, "organized" to organized,
         "items" to page.items, "groups" to page.groups, "apps" to page.apps, "page" to page.page, "total" to page.total,
         "itemCount" to android.database.DatabaseUtils.queryNumEntries(db, "inbox_items"),

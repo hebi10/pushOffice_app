@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { optionDraft, retentionLabel, storageLabel } from '../src/features/inbox/retention.ts';
+import { conversationGroupingEnabled, optionDraft, retentionLabel, storageLabel } from '../src/features/inbox/retention.ts';
+
+test('grouping existing notifications defaults on without enabling extra data collection', () => {
+  const legacy = Object.freeze({ images: false, conversations: false });
+  assert.equal(conversationGroupingEnabled(legacy), true);
+  assert.equal(conversationGroupingEnabled({ ...legacy, optionsConfirmed: false }), true);
+  assert.equal(conversationGroupingEnabled({ ...legacy, optionsConfirmed: true }), false);
+  assert.equal(conversationGroupingEnabled({ ...legacy, preferredConversations: false }), false);
+  assert.equal(conversationGroupingEnabled({ ...legacy, optionsConfirmed: true, preferredConversations: true }), true);
+  assert.equal(legacy.conversations, false);
+  assert.equal(legacy.images, false);
+});
 
 test('new and upgraded users see both suggestions on without turning collection on before save', () => {
   const current = Object.freeze({ images: false, conversations: false, optionsConfirmed: false });
