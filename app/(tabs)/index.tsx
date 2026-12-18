@@ -1,8 +1,9 @@
-import { router, useNavigation } from 'expo-router';
+import { router, useFocusEffect, useNavigation } from 'expo-router';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { InboxPager } from '@/src/features/inbox/InboxPager';
+import { archiveRequests } from '@/src/features/inbox/ConversationNavigation';
 import { pageSizes, readPageSize } from '@/src/features/inbox/review';
 import { SettingsChoiceRow } from '@/src/components/settings/SettingsUI';
 import { AssistantButton, AssistantCard, assistantStyles as s } from '@/src/components/AssistantUI';
@@ -26,6 +27,9 @@ export default function HomeScreen() {
   const [filter,setFilter] = useState<Filter>('all');
   const [source,setSource] = useState<string|null>(null);
   const list = useRef<FlatList<InboxItem>>(null);
+  const offset = useRef(0);
+  const restore = useRef<number|null>(null);
+  const returning = useRef(false);
   const [page,setPage] = useState(1);
   const [size,setSize] = useState<number>(30);
   const [chooseSize,setChooseSize] = useState(false);
@@ -39,7 +43,28 @@ export default function HomeScreen() {
   },[]);
   const query = useMemo(()=>({mode:'home' as const,source,filter,page,size}),[source,filter,page,size]);
   const { data, error, refreshing, refresh } = useInbox(query);
-  useEffect(()=>{list.current?.scrollToOffset({offset:0,animated:false});},[query]);
+  useEffect(()=>{
+    restore.current=null; returning.current=false; offset.current=0;
+    list.current?.scrollToOffset({offset:0,animated:false});
+  },[query]);
+  useFocusEffect(React.useCallback(()=>{
+    returning.current=restore.current!==null;
+    return ()=>{returning.current=false;};
+  },[]));
+  // The inbox intentionally clears on blur. Wait for the new page to be laid out
+  // before applying the offset, even when the list reports the same content size.
+  useEffect(()=>{
+    if (!data || !returning.current || restore.current===null) return;
+    const y=restore.current;
+    const move=()=>list.current?.scrollToOffset({offset:y,animated:false});
+    const frame=requestAnimationFrame(move);
+    const settle=setTimeout(()=>{
+      if (returning.current && restore.current===y) move();
+      returning.current=false;
+      restore.current=null;
+    },160);
+    return ()=>{cancelAnimationFrame(frame); clearTimeout(settle);};
+  },[data]);
   useEffect(()=>{if (data && data.page!==page) setPage(data.page);},[data,page]);
   const changeSize = (value:number)=>{
     sizePicked.current=true;
@@ -85,6 +110,8 @@ export default function HomeScreen() {
 
   return <>
     <FlatList ref={list} style={{backgroundColor:colors.background}} contentContainerStyle={s.content} data={shown}
+      onScroll={event=>{offset.current=event.nativeEvent.contentOffset.y;}} scrollEventThrottle={32}
+      onScrollBeginDrag={()=>{returning.current=false; restore.current=null;}}
       keyExtractor={row=>row.id} refreshing={refreshing} onRefresh={refresh}
       ListHeaderComponent={enabled ? <View style={styles.stack}>
         {data.storageError && <Notice error>저장 공간이 부족해 새 알림을 저장하지 못했어요. 기기 공간을 확인해 주세요.</Notice>}
@@ -93,7 +120,10 @@ export default function HomeScreen() {
         <InboxPager page={data.page} size={size} total={data.total} onPage={setPage} chooseSize={()=>setChooseSize(true)} />
         {source && <AssistantButton label={(names.get(source) ?? source)+' 필터 해제'} icon="close" secondary onPress={()=>selectApp(null)} />}
       </View> : null}
-      renderItem={({item})=><NotificationCard item={item} onPress={()=>setReview([item])} />}
+      renderItem={({item})=><NotificationCard item={item} onReview={()=>setReview([item])} onPress={()=>{
+        restore.current=offset.current;
+        archiveRequests.open(item.packageName,item.id);
+      }} />}
       ListEmptyComponent={empty}
       ListFooterComponent={<>
         {enabled && <InboxPager page={data.page} size={size} total={data.total} onPage={setPage} />}

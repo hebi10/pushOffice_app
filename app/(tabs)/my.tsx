@@ -14,6 +14,7 @@ import { retryLegacyRecovery } from '@/src/features/storage/legacyRecovery';
 import { recoveryNotice, type LegacyCloudState } from '@/src/features/storage/recoveryPolicy';
 import { GoogleAccountPanel } from '@/src/features/google';
 import { Inbox } from '@/src/features/inbox/native';
+import { archiveRequests } from '@/src/features/inbox/ConversationNavigation';
 import { useSchedules } from '@/src/features/schedules';
 
 export default function MyScreen() {
@@ -44,6 +45,8 @@ export default function MyScreen() {
     const [encryptedBackup, setEncryptedBackup] = useState<string | null>(null);
     const [lastBackup, setLastBackup] = useState<BackupHistory | null>(null);
     const [backupPreview, setBackupPreview] = useState<LocalBackupPreview | null>(null);
+    const working = backupBusy || !!backupMode || !!backupPreview || recovering;
+    useFocusEffect(useCallback(() => working ? archiveRequests.hold() : undefined, [working]));
     const [restoreSchedules, setRestoreSchedules] = useState(true);
     const [restoreSettings, setRestoreSettings] = useState(false);
     const [changePage, setChangePage] = useState(0);

@@ -47,16 +47,11 @@ internal object InboxRoomView {
     var pending = 0
   }
 
-  fun read(db: SQLiteDatabase, pkg: String, where: String, args: Array<String>, room: String?,
-    requested: Int, size: Int, item: (Cursor) -> InboxRow): InboxQuery.Page {
+  // A direct link must count the same inferred rows that become visible in a room.
+  private inline fun forEachMatch(db: SQLiteDatabase, pkg: String, where: String, args: Array<String>,
+    room: String?, visit: (Cursor, String?) -> Unit) {
     val targets = if (room == "") emptyMap() else aliases(db, pkg)
     val keys = mutableMapOf<String, String>()
-    val groups = linkedMapOf<String?, Group>()
-    // For a detail page, keep only the requested IDs and the last page in case
-    // expiration or a search shrinks the result set while the user is browsing.
-    val selected = mutableListOf<Group>()
-    val last = mutableListOf<Group>()
-    var matches = 0
     val filter = when (room) {
       null -> ""
       "" -> " AND roomKey IS NULL"
@@ -81,18 +76,37 @@ internal object InboxRoomView {
           }
         }
         val key = rawKey?.let { targets[it] ?: it }
-        val id = cursor.getLong(0)
-        if (room == null) {
-          val group = groups.getOrPut(key) { Group(id, key) }
-          group.count++
-          group.pending += cursor.getInt(3)
-        } else if (key.orEmpty() == room) {
-          if (matches % size == 0) last.clear()
-          val hit = Group(id, key)
-          last.add(hit)
-          if (matches / size == requested - 1) selected.add(hit)
-          matches++
-        }
+        if (room == null || key.orEmpty() == room) visit(cursor, key)
+      }
+    }
+  }
+
+  fun count(db: SQLiteDatabase, pkg: String, where: String, args: Array<String>, room: String): Int {
+    var matches = 0
+    forEachMatch(db, pkg, where, args, room) { _, _ -> matches++ }
+    return matches
+  }
+
+  fun read(db: SQLiteDatabase, pkg: String, where: String, args: Array<String>, room: String?,
+    requested: Int, size: Int, item: (Cursor) -> InboxRow): InboxQuery.Page {
+    val groups = linkedMapOf<String?, Group>()
+    // For a detail page, keep only the requested IDs and the last page in case
+    // expiration or a search shrinks the result set while the user is browsing.
+    val selected = mutableListOf<Group>()
+    val last = mutableListOf<Group>()
+    var matches = 0
+    forEachMatch(db, pkg, where, args, room) { cursor, key ->
+      val id = cursor.getLong(0)
+      if (room == null) {
+        val group = groups.getOrPut(key) { Group(id, key) }
+        group.count++
+        group.pending += cursor.getInt(3)
+      } else {
+        if (matches % size == 0) last.clear()
+        val hit = Group(id, key)
+        last.add(hit)
+        if (matches / size == requested - 1) selected.add(hit)
+        matches++
       }
     }
     val total = if (room == null) groups.size else matches

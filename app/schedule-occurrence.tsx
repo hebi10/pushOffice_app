@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { archiveRequests } from '@/src/features/inbox/ConversationNavigation';
 import { ActivityIndicator, ScrollView, Text } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -50,6 +51,8 @@ export default function ScheduleOccurrenceScreen() {
   const sameSlot = base?.id === id && base.at === at;
   const dirty = sameSlot && (title !== base.title || start !== base.start || end !== base.end);
   const conflict = dirty && editVersion !== detail.data?.updatedAt.toMillis();
+  const editing = dirty || checking || confirm !== null;
+  useEffect(() => editing ? archiveRequests.hold() : undefined, [editing]);
   useEffect(() => {
     if (!occurrence || !detail.data || detail.data.id !== id) return;
     if (!refreshDraft(sameSlot, editVersion === detail.data.updatedAt.toMillis(), dirty)) return;

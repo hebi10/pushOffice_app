@@ -152,6 +152,8 @@ internal data class InboxSettings(
         scheduleCleanup(context, db, next.days)
       }
       InboxStore.notifyChanged()
+      runCatching { InboxWidgets.refresh(context) }
+      Unit
     }
 
     /** Called under ScheduleSerial before exposing or changing any notification records. */

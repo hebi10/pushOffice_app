@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as navigation from '../src/features/inbox/ConversationNavigation.ts';
 import test from 'node:test';
 import {
   archiveRoot, archiveRequest, changeArchive, openArchiveGroup, archiveBack, syncGroupingPreference,
@@ -8,6 +9,60 @@ const kakao = { packageName: 'com.kakao.talk', sourceApp: '카카오톡' };
 const instagram = { packageName: 'com.instagram.android', sourceApp: 'Instagram' };
 const other = { packageName: 'chat.example', sourceApp: '카카오톡' };
 const home = { ...archiveRoot(false), page: 2 };
+
+const found = { status:'ready', packageName:'com.kakao.talk', name:'카카오톡', canGroup:true,
+  groupingEnabled:true, page:3, roomName:'기획팀', roomKey:'account-A', itemId:'notice-61' };
+
+test('home opens the exact room page, keeping app fallback distinct from unclassified items', () => {
+  assert.equal(typeof navigation.archiveDestination, 'function');
+  const target = navigation.archiveDestination(found);
+  assert.deepEqual(archiveRequest(target), {mode:'items',source:kakao.packageName,room:'account-A',
+    size:30,search:'',page:3,photos:false});
+  assert.equal(target.parent.view,'rooms');
+  for (const roomKey of ['name:ambiguous', '', null]) {
+    const all = navigation.archiveDestination({...found, roomKey});
+    assert.equal(all.view,'items');
+    assert.equal(archiveRequest(all).room,null);
+  }
+  assert.equal(archiveRequest(navigation.archiveDestination({...found,groupingEnabled:false})).room,null);
+  assert.equal(navigation.archiveDestination({...found,status:'inactive'}),null);
+});
+
+test('widget opens a fresh app and respects grouping even when no alerts are pending', () => {
+  assert.equal(typeof navigation.archiveDestination,'function');
+  const widget = {...found, itemId:null, roomKey:null, page:1};
+  for(const [canGroup, groupingEnabled, expected] of [[true,true,'rooms'],[true,false,'items'],[false,true,'items']]) {
+    const screen=navigation.archiveDestination({...widget,packageName:canGroup?kakao.packageName:'example.mail',canGroup,groupingEnabled});
+    assert.equal(screen.view,expected);
+    assert.equal(archiveRequest(screen).search,'');
+    assert.deepEqual(archiveBack(screen),archiveRoot(false));
+  }
+  assert.equal(navigation.archiveDestination({...found,status:'unavailable'}), null);
+});
+
+test('only the current request is delivered after editing, and repeated taps are distinct',()=>{
+  assert.equal(typeof navigation.createArchiveRequests,'function');
+  const queue=navigation.createArchiveRequests();
+  const history=[];
+  const off=queue.subscribe(()=>history.push(queue.current()));
+  const done=queue.hold();
+  const done2=queue.hold();
+  queue.open(kakao.packageName);
+  queue.open(instagram.packageName);
+  done2();
+  assert.equal(history.length,0);
+  done();
+  assert.equal(history.length,1);
+  assert.equal(queue.current().packageName,instagram.packageName);
+  const prev=queue.current();
+  queue.open(instagram.packageName);
+  queue.consume(prev);
+  assert.notEqual(queue.current(),prev);
+  assert.equal(queue.current().packageName,instagram.packageName);
+  queue.consume(queue.current());
+  assert.equal(queue.current(),null);
+  off();
+});
 
 test('room view depends on the package or discovered rooms and respects the grouping preference', () => {
   for (const [app, hasRooms, enabled, expected] of [

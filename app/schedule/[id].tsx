@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SchedulePickerDialog } from '@/src/components/schedule/SchedulePickerDialog';
+import { archiveRequests } from '@/src/features/inbox/ConversationNavigation';
 import { SchedulePickerField } from '@/src/components/schedule/SchedulePickerField';
 import { EmptyState } from '@/src/components/EmptyState';
 import { ScreenIntro } from '@/src/components/ui/ScreenIntro';
@@ -74,6 +75,8 @@ export default function ScheduleDetail() {
   const dirty = !!base && editableValues(base) !== JSON.stringify([title, date, time, end, location,
     meetingUrl, notes, category, allDay, notification, reminderOffsets, repeat]);
   const conflict = !!base && !!detail.data && base.id === id && base.updatedAt.toMillis() !== detail.data.updatedAt.toMillis() && dirty;
+  const editing = dirty || checking || dateOpen || timeOpen || pendingDialog !== null;
+  useEffect(() => editing ? archiveRequests.hold() : undefined, [editing]);
 
   useEffect(() => {
     const record = detail.data;

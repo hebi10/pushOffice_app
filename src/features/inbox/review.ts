@@ -1,5 +1,11 @@
 import type { InboxChoice, InboxItem } from './native';
 
+export function homeCardHeader(item: Pick<InboxItem,'sourceApp'|'title'|'hasImage'>) {
+  const title = item.title.trim() || (item.hasImage ? '사진' : '제목 없는 알림');
+  const initial = Array.from(item.sourceApp.trim())[0] || '?';
+  return {title, initial, label: item.sourceApp + ', ' + title};
+}
+
 export interface Draft extends InboxChoice {
   startAt: number | null;
   checked: boolean;

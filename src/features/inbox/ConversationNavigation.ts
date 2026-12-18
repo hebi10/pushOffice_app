@@ -1,6 +1,6 @@
 import type { InboxItem } from './native';
 
-type Archive = {
+export type Archive = {
   view: 'apps' | 'memos' | 'rooms' | 'items';
   page: number;
   search: string | null;
@@ -60,3 +60,53 @@ export function archiveBack(screen: Archive): Archive | undefined {
   if (screen.photos) return changeArchive(screen, { photos: false });
   return screen.parent;
 }
+
+export type Destination = {
+  status: 'ready' | 'missing' | 'inactive' | 'unavailable';
+  packageName: string; name: string; canGroup: boolean; groupingEnabled: boolean;
+  page: number; itemId?: string | null; roomKey?: string | null; roomName?: string | null;
+};
+
+export function archiveDestination(target: Destination): Archive | null {
+  if (target.status === 'inactive' || target.status === 'unavailable') return null;
+  const base = openArchiveGroup(archiveRoot(false), {
+    packageName: target.packageName, sourceApp: target.name,
+  }, target.canGroup, target.groupingEnabled);
+  if (target.status !== 'ready' || !target.itemId) return base;
+  // A name-derived group can contain several people. Locate the exact ID in All instead.
+  const room = target.roomKey;
+  const list = base.view === 'rooms' && room && !room.startsWith('name:')
+    ? openArchiveGroup(base, {...target, sourceApp: target.name}, true, true)
+    : changeArchive(base, {view: 'items'});
+  return {...list, page: target.page};
+}
+
+export type ArchiveRequest = { packageName: string; itemId?: string };
+
+/** Keep home IDs in memory. A new tap supersedes even a slow, already running lookup. */
+export function createArchiveRequests() {
+  let pending: ArchiveRequest | null = null;
+  let holds = 0;
+  const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach(callback => callback());
+  return {
+    current: () => holds ? null : pending,
+    subscribe(callback: () => void) {
+      listeners.add(callback);
+      return () => { listeners.delete(callback); };
+    },
+    open(packageName: string, itemId?: string) {
+      pending = {packageName, itemId};
+      if (!holds) notify();
+    },
+    consume(request: ArchiveRequest) {
+      if (pending === request) { pending = null; notify(); }
+    },
+    hold() {
+      if (++holds === 1 && pending) notify();
+      return () => { if (--holds === 0 && pending) notify(); };
+    },
+  };
+}
+
+export const archiveRequests = createArchiveRequests();

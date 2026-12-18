@@ -1,0 +1,94 @@
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import type { FlatList } from 'react-native';
+import { showToast } from '@/src/components/ui/toast';
+import { archiveDestination, archiveRequests, archiveRoot, type Archive, type ArchiveRequest } from './ConversationNavigation';
+import { Inbox, type InboxSnapshot } from './native';
+import { usePendingArchive } from './useArchiveLaunch';
+
+type Jump = { screen: Archive; request: ArchiveRequest; retried: boolean };
+
+export function useArchiveDestination<T>(
+  list: RefObject<FlatList<T> | null>, screen: Archive, data: InboxSnapshot | undefined,
+  open: (screen: Archive) => void,
+) {
+  const pending = usePendingArchive();
+  const [fromHome, setFromHome] = useState(false);
+  const [jump, setJump] = useState<Jump | null>(null);
+  const [notice, setNotice] = useState('');
+  const retry = useRef<ArchiveRequest | null>(null);
+  const clear = useCallback(() => {
+    setJump(null);
+    setFromHome(false);
+    setNotice('');
+  }, []);
+  useFocusEffect(useCallback(() => clear, [clear]));
+  useFocusEffect(useCallback(() => {
+    if (!pending) return;
+    let active = true;
+    const valid = () => active && archiveRequests.current() === pending;
+    void Inbox.locate(pending.packageName, pending.itemId).then(target => {
+      if (!valid()) return;
+      const next = archiveDestination(target);
+      open(next ?? archiveRoot(false));
+      setFromHome(!!pending.itemId && !!next);
+      setJump(next && target.itemId && target.status === 'ready'
+        ? { screen: next, request: pending, retried: retry.current === pending } : null);
+      setNotice(!next ? (target.status === 'inactive' ? '알림 접근과 수집 설정을 확인해 주세요.'
+        : '선택한 앱을 사용할 수 없어요. 위젯에 등록한 앱을 확인해 주세요.') : '');
+      if (target.status === 'missing') showToast('이 알림은 더 이상 보관되어 있지 않아요.');
+      archiveRequests.consume(pending);
+    }).catch(() => {
+      if (!valid()) return;
+      clear();
+      open(archiveRoot(false));
+      showToast('알림 위치를 찾지 못했어요. 다시 시도해 주세요.');
+      archiveRequests.consume(pending);
+    });
+    return () => { active = false; };
+  }, [pending, open, clear]));
+
+  const itemId = jump?.screen === screen ? jump.request.itemId : undefined;
+  const index = itemId && data ? data.items.findIndex(item => item.id === itemId) : -1;
+  const ready = !!data?.accessGranted && data.settings.enabled;
+  const positioned = useRef<Jump | null>(null);
+  const attempts = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const scroll = useCallback(() => {
+    if (index < 0 || !list.current) return;
+    positioned.current = jump;
+    list.current.scrollToIndex({index, animated: false, viewPosition: 0.4});
+  }, [list, index, jump]);
+  const onScrollToIndexFailed = useCallback(({averageItemLength}: {averageItemLength: number}) => {
+    positioned.current = null;
+    if (index < 0 || ++attempts.current > 4) return;
+    list.current?.scrollToOffset({offset: index * averageItemLength, animated: false});
+    timer.current = setTimeout(scroll, 90);
+  }, [index, list, scroll]);
+  useEffect(() => {
+    if (!jump || !itemId || pending || !ready || positioned.current === jump) return;
+    if (index < 0) {
+      // A new arrival can move the target across a page boundary between locate and snapshot.
+      setJump(null);
+      if (jump.retried) showToast('목록이 변경됐어요. 홈에서 다시 선택해 주세요.');
+      else {
+        archiveRequests.open(jump.request.packageName, itemId);
+        retry.current = archiveRequests.current();
+      }
+      return;
+    }
+    attempts.current = 0;
+    const frame = requestAnimationFrame(scroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer.current);
+    };
+  }, [ready, index, itemId, jump, pending, scroll]);
+  const showing = index >= 0;
+  useEffect(() => {
+    if (!showing || !jump) return;
+    const end = setTimeout(() => setJump(null), 3000);
+    return () => clearTimeout(end);
+  }, [jump, showing]);
+  return { fromHome, clear, itemId, notice, pending, onScrollToIndexFailed };
+}

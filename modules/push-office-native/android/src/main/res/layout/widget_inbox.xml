@@ -1,0 +1,16 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:orientation="horizontal">
+
+    <ImageView
+        android:id="@+id/widget_inbox_1"
+        style="@style/WidgetInboxButton"
+        android:contentDescription="@string/widget_inbox_setup"
+        android:src="@android:drawable/ic_menu_preferences"
+        android:visibility="visible" />
+    <ImageView android:id="@+id/widget_inbox_2" style="@style/WidgetInboxButton" />
+    <ImageView android:id="@+id/widget_inbox_3" style="@style/WidgetInboxButton" />
+    <ImageView android:id="@+id/widget_inbox_4" style="@style/WidgetInboxButton" />
+</LinearLayout>

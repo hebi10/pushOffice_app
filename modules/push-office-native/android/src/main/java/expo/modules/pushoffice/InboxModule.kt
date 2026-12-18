@@ -46,7 +46,16 @@ class InboxModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("PushOfficeInbox")
-    Events("inboxChanged")
+    Events("inboxChanged", "inboxWidget")
+    OnNewIntent { sendEvent("inboxWidget", emptyMap<String, Any>()) }
+    AsyncFunction("takeWidgetTarget") {
+      InboxWidgetLaunchActivity.take()?.let { InboxWidgets.takeTarget(context, it) }
+    }
+    AsyncFunction("openWidgetSettings") { manage: Boolean ->
+      val activity = requireNotNull(appContext.currentActivity)
+      activity.startActivity(Intent(activity, InboxWidgetActivity::class.java)
+        .putExtra(if (manage) "manage" else "pin", true))
+    }
     OnCreate { InboxStore.listeners.add(listener) }
     OnDestroy {
       InboxStore.listeners.remove(listener)
@@ -66,6 +75,9 @@ class InboxModule : Module() {
       }
     }
     AsyncFunction("retained") { ids: List<String> -> InboxStore.retained(context,ids) }
+    AsyncFunction("locate") { packageName: String, itemId: String? ->
+      InboxDestination.locate(context, packageName, itemId)
+    }
     AsyncFunction("photo") { id: String, thumbnail: Boolean -> InboxPhotoExport.display(context,id,thumbnail) }
     AsyncFunction("savePhoto") { id: String, promise: Promise ->
       val activity = appContext.currentActivity

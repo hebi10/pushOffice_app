@@ -15,6 +15,7 @@ import { conversationGroupingEnabled, retentionLabel } from '@/src/features/inbo
 import { ReviewSheet } from '@/src/features/inbox/ReviewSheet';
 import { groupByPackage } from '@/src/features/inbox/review';
 import { useInbox, useRetainedReview } from '@/src/features/inbox/useInbox';
+import { useArchiveDestination } from '@/src/features/inbox/useArchiveDestination';
 import { dayjs } from '@/src/lib/time';
 import { uiTypography } from '@/src/lib/designTokens';
 
@@ -54,9 +55,14 @@ export default function AppsScreen() {
   const [detail,setDetail] = useState<InboxItem|null>(null);
   const [review,setReview] = useState<InboxItem[]|null>(null);
   useRetainedReview(data,examples ? null : review,setReview);
-  const reset=useCallback((showMemos:boolean)=>{
-    setReview(null); setDetail(null); setExamples(null); setArchive(archiveRoot(showMemos));
+  const open=useCallback((next: ReturnType<typeof archiveRoot>)=>{
+    setReview(null); setDetail(null); setExamples(null); setArchive(next);
   },[]);
+  const {fromHome,clear,itemId,notice,pending,onScrollToIndexFailed}=useArchiveDestination(list,archive,data,open);
+  const reset=useCallback((showMemos:boolean)=>{
+    clear();
+    open(archiveRoot(showMemos));
+  },[open,clear]);
   useEffect(()=>{
     list.current?.scrollToOffset({offset:0,animated:false});
   },[archive,examples]);
@@ -67,7 +73,7 @@ export default function AppsScreen() {
     }
   },[view,reset]);
   useEffect(()=>{
-    if (examples) return;
+    if (examples || pending) return;
     if (error || (data && (!data.accessGranted || !data.settings.enabled))) {
       setReview(null); setDetail(null);
       if (app) reset(false);
@@ -83,7 +89,7 @@ export default function AppsScreen() {
       const ids = new Set(data.items.map(row => row.id));
       setDetail(current => current && !ids.has(current.id) ? null : current);
     }
-  },[data,error,examples,app,reset]);
+  },[data,error,examples,app,reset,pending]);
   useLayoutEffect(()=>{
     navigation.setOptions({headerRight:()=> <IconButton name={search?'close-outline':'search-outline'}
       label={search?'검색 닫기':'검색'} onPress={()=>{
@@ -91,16 +97,23 @@ export default function AppsScreen() {
         setArchive(current=>changeArchive(current,{search:search ? null : ''}));
       }} />});
   },[navigation,search]);
+  const back=useCallback(()=>{
+    if (fromHome && !search && !photos) {
+      router.navigate('/(tabs)');
+      return true;
+    }
+    const previous=archiveBack(archive);
+    if (!previous) return false;
+    setArchive(previous);
+    return true;
+  },[archive,fromHome,photos,search]);
   useFocusEffect(useCallback(()=>{
     const listener=BackHandler.addEventListener('hardwareBackPress',()=>{
       if (examples) { setExamples(null); return true; }
-      const previous=archiveBack(archive);
-      if (!previous) return false;
-      setArchive(previous);
-      return true;
+      return back();
     });
     return ()=>listener.remove();
-  },[archive,examples]));
+  },[back,examples]));
   const rows=useMemo<Row[]>(()=>{
     if (process.env.EXPO_PUBLIC_INBOX_PREVIEW==='1' && examples) return groupByPackage(examples);
     if (!data) return [];
@@ -134,7 +147,7 @@ export default function AppsScreen() {
       </Pressable>;
     }
     if ('receivedAt' in item) {
-      return <NotificationCard item={item} onPress={()=>{
+      return <NotificationCard item={item} highlighted={item.id===itemId} onPress={()=>{
         if (item.state==='pending' || item.state==='ignore') setReview([item]);
         else setDetail(item);
       }} />;
@@ -146,19 +159,25 @@ export default function AppsScreen() {
       {item.scheduleId && <Badge kind="schedule" text="일정 연결됨" />}
     </Pressable>;
   };
+  if (pending) return <LoadState error={false} refresh={refresh} />;
   return <>
     <FlatList<Row> ref={list} data={rows} style={{backgroundColor:colors.background}} contentContainerStyle={s.content}
+      extraData={itemId} onScrollToIndexFailed={onScrollToIndexFailed}
       keyExtractor={row=>'latest' in row ? (rooms ? 'room:'+(row.latest.roomKey ?? '') : 'app:'+row.latest.packageName) : row.id}
       refreshing={refreshing}
       onRefresh={refresh} keyboardShouldPersistTaps="handled" renderItem={renderRow}
       ListHeaderComponent={<View style={styles.stack}>
         <Text accessibilityRole="header" style={[s.heading,{fontWeight:'700',color:colors.text}]}>앱 구분</Text>
         <ArchiveTabs labels={['앱별 알림','저장된 메모']} second={memos} select={reset} />
+        {!!notice && <View style={card}>
+          <Notice>{notice}</Notice>
+          <AssistantButton label="알림 수집 설정" secondary icon="options-outline" onPress={()=>router.navigate('/(tabs)/settings')} />
+        </View>}
         {examples && <AssistantButton label="예시 앱 닫기" secondary icon="close" onPress={()=>setExamples(null)} />}
         {app && data?.accessGranted && data.settings.enabled && <>
           <View style={styles.row}>
-            <IconButton name="arrow-back" label={room?'채팅방 목록으로':'전체 앱으로'}
-              onPress={()=>setArchive(archive.parent ?? archiveRoot(false))} />
+            <IconButton name="arrow-back" label={search?'검색 닫기':photos?'사진 필터 해제':fromHome?'홈으로':room?'채팅방 목록으로':'전체 앱으로'}
+              onPress={back} />
             <View style={styles.flex}>
               {room && <Notice>{app.name}</Notice>}
               <Text accessibilityRole="header" style={[uiTypography.sectionTitle,{color:colors.text}]}>{room?.name ?? app.name}</Text>
@@ -193,8 +212,8 @@ export default function AppsScreen() {
       ListEmptyComponent={!data ? <LoadState error={error} refresh={refresh} /> :
         <View style={card}>
           <Notice>{request.search ? '검색 결과가 없어요.' : memos ? '홈에서 메모로 저장한 내용이 여기에 표시돼요.' :
-            photos ? '사진이 포함된 알림이 없어요.' : '보관 중인 알림이 없어요.'}</Notice>
-          {!request.search && !memos && !app && <>
+            photos ? '사진이 포함된 알림이 없어요.' : app ? '아직 보관된 알림이 없어요.' : '보관 중인 알림이 없어요.'}</Notice>
+          {!request.search && !memos && !app && !notice && <>
             <Text style={[s.body,{color:colors.text}]}>{data.accessGranted && data.settings.enabled && data.settings.packages.length ? '선택한 앱에서 새 알림이 오면 여기에 표시돼요.' : '알림을 읽을 앱을 선택하고 수집을 켜면 새 알림이 앱별로 모여요.'}</Text>
             <AssistantButton label="알림 수집 설정" secondary icon="options-outline" onPress={()=>router.navigate('/(tabs)/settings')} />
             {process.env.EXPO_PUBLIC_INBOX_PREVIEW==='1' && !search &&
