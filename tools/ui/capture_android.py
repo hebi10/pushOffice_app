@@ -309,6 +309,8 @@ time.sleep(2)
 require_screen("화면 및 접근성")
 screenshot("03a-settings-basic-return", "appearance after returning from notification controls")
 tap("홈", bottom=True)
+
+
 def check_keyboard_entry() -> None:
     focus_field("일정 제목")
     for label in ("음성 입력 시작", "키보드 내리기", "오전 10시", "오후 2시"):
@@ -317,6 +319,8 @@ def check_keyboard_entry() -> None:
         raise RuntimeError("Expected a single reachable app-bar save action with the IME open")
 
 
+if os.environ.get("GITHUB_ACTIONS") == "true" and adb("shell", "getprop", "ro.kernel.qemu").strip() == b"1":
+    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 tap("일정 빠르게 추가")
 check_keyboard_entry()
 screenshot("05-quick-entry", "direct full-screen entry with keyboard shortcuts")

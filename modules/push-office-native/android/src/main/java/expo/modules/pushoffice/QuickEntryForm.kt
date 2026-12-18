@@ -5,6 +5,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.text.Editable
 import android.text.InputFilter
 import android.text.TextWatcher
@@ -141,6 +142,7 @@ internal class QuickEntryForm(
   private val header = row().apply { setBackgroundColor(host.surface) }
   private val quickBar = row().apply { setBackgroundColor(host.surface) }
   private val footer = column().apply { setPadding(dp(16), dp(8), dp(16), dp(10)) }
+  private val zoneLabel = label("저장 기준 시간대 · " + zone.id, 12f)
   private val error = label("", 14f).apply {
     setTextColor(host.dangerColor)
     accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
@@ -221,7 +223,7 @@ internal class QuickEntryForm(
     buildTimes()
     buildOptions()
     buildExtras()
-    body.addView(label("저장 기준 시간대 · " + zone.id, 12f), block(10))
+    body.addView(zoneLabel, block(10))
     scroll.addView(body)
     val content = FrameLayout(host)
     content.addView(scroll, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_HORIZONTAL))
@@ -257,8 +259,8 @@ internal class QuickEntryForm(
     ViewCompat.requestApplyInsets(frame)
     if (focus) {
       transcript.requestFocus()
-      transcript.post { if (transcript.isAttachedToWindow && transcript.hasFocus())
-        host.getSystemService(InputMethodManager::class.java).showSoftInput(transcript, InputMethodManager.SHOW_IMPLICIT) }
+      androidx.core.view.WindowCompat.getInsetsController(host.window, transcript)
+        .show(WindowInsetsCompat.Type.ime())
     }
   }
 
@@ -286,10 +288,11 @@ internal class QuickEntryForm(
       container.addView(time, fill().apply { marginStart = dp(6) })
       dates.addView(container, block(5))
     }
-    addRow(row(), startLabel, startDate, startTime)
+    val startRow = row()
+    addRow(startRow, startLabel, startDate, startTime)
     addRow(endRow, label("종료", 15f, true), endDate, endTime)
     body.addView(dates, block(8))
-    body.addView(shortAlert, block(5))
+    startRow.addView(shortAlert, fill().apply { marginStart = dp(6); weight = 0.94f })
   }
 
   private fun spinner(name: String, items: List<String>, index: Int) = Spinner(host).apply {
@@ -385,8 +388,8 @@ internal class QuickEntryForm(
     quickBar.addView(viewport, fill())
     quickBar.addView(icon(android.R.drawable.arrow_down_float, "키보드 내리기") { hideKeyboard() }, square())
     fun tool(button: Button) {
-      button.background = null
-      button.setPadding(dp(9), 0, dp(9), 0)
+      button.background = InsetDrawable(shape(host.surface, 8, true), dp(3), dp(6), dp(3), dp(6))
+      button.setPadding(dp(10), dp(5), dp(10), dp(5))
       rail.addView(button, wrap())
     }
     tool(quickDay)
@@ -409,6 +412,7 @@ internal class QuickEntryForm(
     startLabel.show(!compact)
     options.show(!compact)
     extras.show(!compact)
+    zoneLabel.show(!compact)
     shortAlert.show(compact)
     if (compact) scroll.scrollTo(0, 0)
   }
@@ -496,7 +500,14 @@ internal class QuickEntryForm(
     }
     reminderSummary.text = summary + if (state.remindersOpen) "  ⌃" else "  ›"
     reminderSummary.contentDescription = "알림 시점 설정 · " + summary
-    shortAlert.text = "알림 · " + summary
+    shortAlert.text = when {
+      !state.notify || startedAllDay() -> "알림 끔"
+      state.offsets.size == 1 -> labels
+      else -> "알림 " + state.offsets.size + "개"
+    }
+    shortAlert.contentDescription = "알림 변경 · " + summary
+    (extras.getChildAt(0) as Button).setCompoundDrawablesWithIntrinsicBounds(0, 0,
+      if (state.expanded) android.R.drawable.arrow_up_float else android.R.drawable.arrow_down_float, 0)
     val repeatIndex = repeats.indexOf(draft.repeatType)
     if (repeatIndex >= 0 && repeatChoice.selectedItemPosition != repeatIndex) repeatChoice.setSelection(repeatIndex)
     (extras.getChildAt(0) as Button).text = if (state.expanded) "장소 · 회의 링크 · 메모 접기" else "장소 · 회의 링크 · 메모 추가"

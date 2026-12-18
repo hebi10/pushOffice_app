@@ -662,7 +662,15 @@ class QuickEntryActivity : Activity() {
   }
   /** All internal screen changes pass here; leaving the editor is as strict as leaving the activity. */
   private fun exitEditor() { session.leaveEditor(); stopSpeech(); cancelModel() }
-  override fun onResume() { super.onResume(); session.resume() }
+  override fun onResume() {
+    super.onResume()
+    val suggestionId = intent.getStringExtra("suggestionId")
+    if (!committed && suggestionId != null && NotificationSuggestionStore.get(this, suggestionId) == null) {
+      finish()
+      return
+    }
+    session.resume()
+  }
   override fun onPause() { session.pause(); stopSpeech(); cancelModel(); super.onPause() }
   override fun onDestroy() { exitEditor(); scope.cancel(); super.onDestroy() }
   private fun dp(value: Int)=(resources.displayMetrics.density*value).toInt()

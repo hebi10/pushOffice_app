@@ -188,11 +188,46 @@ class QuickEntryActivityUiTest {
   }
 
   @Test fun confirmationKeepsBackAndSaveFixedWhileDirectIsoEditingRemainsOptional() {
+    val required = InstrumentationRegistry.getArguments().getString("requireEntryKeyboard") == "true"
+    checkEntryActions(required, "system")
+    if (required) {
+      val prefs = context.getSharedPreferences("push_office_ui", Context.MODE_PRIVATE)
+      val prior = prefs.getString("themeMode", null)
+      try {
+        prefs.edit().putString("themeMode", "dark").commit()
+        checkEntryActions(true, "dark")
+      } finally {
+        prefs.edit().putString("themeMode", prior).commit()
+      }
+    }
+  }
+
+  private fun awaitKeyboard(scenario: ActivityScenario<QuickEntryActivity>, visible: Boolean) {
+    val until = android.os.SystemClock.uptimeMillis() + 8000
+    do {
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      var matched = false
+      scenario.onActivity { activity ->
+        val hide = control(activity, "키보드 내리기")
+        val footer = action(activity, "일정 저장")
+        matched = hide.isShown == visible && footer.isShown != visible &&
+          (if (visible) hide else footer).getGlobalVisibleRect(Rect())
+      }
+      if (matched) return
+      android.os.SystemClock.sleep(100)
+    } while (android.os.SystemClock.uptimeMillis() < until)
+    fail("IME and bottom actions did not transition, expected keyboard visible=$visible")
+  }
+
+  private fun checkEntryActions(required: Boolean, theme: String) {
     val before = count()
     launchEditor().use { scenario ->
       scenario.onActivity { activity ->
-        field(activity, "일정 제목").setText("내일 오후 3시 일정 검토")
+        val input = field(activity, "일정 제목")
+        input.setText("내일 오후 3시 고객 미팅")
+        input.setSelection(input.length())
       }
+      if (required) awaitKeyboard(scenario, true)
       InstrumentationRegistry.getInstrumentation().waitForIdleSync()
       scenario.onActivity { activity ->
         val scroll = views(activity).filterIsInstance<ScrollView>().single()
@@ -209,7 +244,7 @@ class QuickEntryActivityUiTest {
         assertTrue(save.getGlobalVisibleRect(Rect()))
         assertTrue((if (keyboard.isShown) keyboard else footer).getGlobalVisibleRect(Rect()))
         scroll.scrollTo(0, 0)
-        recordEditor(activity, if (keyboard.isShown) "keyboard" else "details")
+        if (keyboard.isShown) recordEditor(activity, "$theme-keyboard")
         if (keyboard.isShown) {
           assertTrue(action(activity, "종일").isShown)
           assertTrue(action(activity, "오전 10시").isShown)
@@ -219,9 +254,10 @@ class QuickEntryActivityUiTest {
         }
         assertEquals(before, count())
       }
+      if (required) awaitKeyboard(scenario, false)
       InstrumentationRegistry.getInstrumentation().waitForIdleSync()
       scenario.onActivity { activity ->
-        if (action(activity, "일정 저장").isShown) recordEditor(activity, "details")
+        if (action(activity, "일정 저장").isShown) recordEditor(activity, "$theme-details")
       }
     }
   }
