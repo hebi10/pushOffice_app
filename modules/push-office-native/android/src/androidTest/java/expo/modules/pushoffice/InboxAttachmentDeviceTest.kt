@@ -44,7 +44,7 @@ class InboxAttachmentDeviceTest {
   @Test fun missingConversationIdUsesTheLatestSenderOnlyForDirectMessages() {
     fun message(group: Boolean, room: String? = null) = NotificationCompat.Builder(context, "synthetic-chat")
       .setStyle(NotificationCompat.MessagingStyle(Person.Builder().setName("나").setKey("account-a").build())
-        .apply { if (room != null) setConversationTitle(room) }
+        .also { style -> if (room != null) style.setConversationTitle(room) }
         .setGroupConversation(group)
         .addMessage("이전", 15L, Person.Builder().setName("지수").build())
         .addMessage("안녕", 20L, Person.Builder().setName("민지").build()))

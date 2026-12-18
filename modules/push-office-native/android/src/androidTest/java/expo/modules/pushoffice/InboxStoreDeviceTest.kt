@@ -75,7 +75,7 @@ class InboxStoreDeviceTest {
       fun add(pkg: String, title: String, body: String, at: Int, key: String? = null, name: String? = null) {
         db.execSQL("""INSERT INTO inbox_items(id,fingerprint,sourceApp,packageName,title,body,receivedAt,kind,
           suggestedTitle,roomKey,roomName) VALUES(?,?,?,?,?,?,?,'memo','',?,?)""",
-          arrayOf(at, at, if (pkg == kakao) "카카오톡" else "Instagram", pkg, title, body, at, key, name))
+          arrayOf<Any?>(at, at, if (pkg == kakao) "카카오톡" else "Instagram", pkg, title, body, at, key, name))
       }
       add(kakao, "민지", "첫 약속", 1)
       for (n in 2..32) add(kakao, "민지", "다음 약속", n)
