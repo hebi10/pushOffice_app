@@ -178,7 +178,7 @@ export const stopWriting=(subject:string)=>run(async()=>{
 });
 export const login=()=>run(async()=>{
   if (state.account) return;
-  if (!clientId || !isFirebaseConfigured) throw new CalendarError('이 설치본에는 Firebase 로그인 설정이 없습니다. 기기 일정은 계속 사용할 수 있어요.');
+  if (!clientId || !isFirebaseConfigured) throw new CalendarError('현재 Google로 로그인할 수 없어요. 이 기기에서 일정과 메모는 계속 쓸 수 있어요.');
   const auth=getSignInAuth();
   await auth.authStateReady();
   const idToken=await api!.googleCredential(clientId);
@@ -189,7 +189,7 @@ export const login=()=>run(async()=>{
     const account={...profile,connected:false,writeAllowed:false};
     const registry=await readRegistry(account);
     await saveConsent(account);
-    if (auth.currentUser?.uid!==profile.uid) throw new CalendarError('Firebase 로그인 상태가 변경됐어요.');
+    if (auth.currentUser?.uid!==profile.uid) throw new CalendarError('로그인 상태가 바뀌었어요. 계정을 확인하고 다시 로그인해 주세요.');
     publish({account,registry,rows:[]});
     watchIdentity();
   } catch (error) {

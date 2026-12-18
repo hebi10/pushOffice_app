@@ -9,10 +9,9 @@ import { uiSpacing } from '@/src/lib/designTokens';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { chooseLocalBackup, exportLocalBackup, getLastLocalBackup, restoreLocalBackup, unlockLocalBackup, type LocalBackupPreview } from '@/src/features/storage/localBackupService';
 import { validateBackupPassword, type BackupHistory } from '@/src/features/storage/backupFlow';
-import { showError } from '@/src/components/ui/toast';
 import { getLegacyCloudState } from '@/src/features/storage/storageMode';
 import { retryLegacyRecovery } from '@/src/features/storage/legacyRecovery';
-import { type LegacyCloudState } from '@/src/features/storage/recoveryPolicy';
+import { recoveryNotice, type LegacyCloudState } from '@/src/features/storage/recoveryPolicy';
 import { GoogleAccountPanel } from '@/src/features/google';
 import { Inbox } from '@/src/features/inbox/native';
 import { useSchedules } from '@/src/features/schedules';
@@ -62,7 +61,7 @@ export default function MyScreen() {
         setEncryptedBackup(null); setBackupPreview(null);
       };
     }, []));
-    const retryImport = async () => { setRecovering(true); try { setLegacy(await retryLegacyRecovery()); } catch (error) { showError(error, '이전 일정 원본을 보존하고 있어요. 다시 시도해 주세요.'); } finally { setRecovering(false); } };
+    const retryImport = async () => { setRecovering(true); try { setLegacy(await retryLegacyRecovery()); } catch { setNotice({title:'이전 일정 가져오기',message:'원본과 기존 알림은 그대로 남아 있어요. 다시 시도해 주세요.'}); } finally { setRecovering(false); } };
     const backupFailure = (error: unknown) => {
       setNotice({ title: '백업·복원 오류', message: error instanceof Error ? error.message : '파일을 처리하지 못했습니다. 다시 확인해 주세요.' });
     };
@@ -263,10 +262,10 @@ export default function MyScreen() {
                 ) : null}
               </SettingsGroup>
               {legacy?.pending ? <SettingsGroup title="이전 일정 가져오기" icon="cloud-download-outline">
-                <SettingsNote>{legacy.message}</SettingsNote>
+                <SettingsNote>{recoveryNotice(legacy)}</SettingsNote>
                 <SettingsActionRow
                   icon="refresh-outline"
-                  title="Firebase 일정 가져오기 다시 시도"
+                  title="이전 일정 가져오기 다시 시도"
                   description="원본 보존"
                   busy={recovering}
                   onPress={() => { void retryImport(); }}

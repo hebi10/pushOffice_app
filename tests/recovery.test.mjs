@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activateLocalStorage, bootstrapLocal, recoverLegacySources, subscribeOnActive, STORAGE_MODE_KEY, LEGACY_CLOUD_KEY } from '../src/features/storage/recoveryPolicy.ts';
+import { recoveryNotice, activateLocalStorage, bootstrapLocal, recoverLegacySources, subscribeOnActive, STORAGE_MODE_KEY, LEGACY_CLOUD_KEY } from '../src/features/storage/recoveryPolicy.ts';
 const memory=(initial={})=>{const rows=new Map(Object.entries(initial));return {rows,getItem:async k=>rows.get(k)??null,setItems:async entries=>{for(const [k,v]of entries)rows.set(k,v);}};};
 
 test('active persisted mode becomes local while missing-config legacy metadata remains independently pending',async()=>{
@@ -8,8 +8,16 @@ test('active persisted mode becomes local while missing-config legacy metadata r
  await activateLocalStorage(storage);
  assert.equal(storage.rows.get(STORAGE_MODE_KEY),'local');
  const pending=JSON.parse(storage.rows.get(LEGACY_CLOUD_KEY));assert.equal(pending.pending,true);
+ assert.doesNotMatch(pending.message,/firebase/i);
  await activateLocalStorage(storage);assert.deepEqual(JSON.parse(storage.rows.get(LEGACY_CLOUD_KEY)),pending);
 });
+test('old pending recovery notices never expose provider diagnostics',()=>{
+ const saved={pending:true,uid:'existing-owner',message:'FirebaseError: internal response'};
+ assert.doesNotMatch(recoveryNotice(saved), /firebase|internal response/i);
+ assert.match(recoveryNotice(saved), /원본/);
+ assert.equal(saved.pending,true);
+});
+
 test('identity, saved notification settings and local UI publish before an indefinitely delayed cloud recovery',async()=>{
  const events=[];const settings={pushEnabled:false,dailyBriefingEnabled:true,dailyBriefingTime:{hour:7,minute:45}};
  await bootstrapLocal({activate:async()=>events.push('persist-local'),getIdentity:async()=> 'device-id',getSettings:async()=>settings,publish:local=>{events.push('ui-ready');assert.equal(local.identity,'device-id');assert.equal(local.settings,settings);},recover:()=>{events.push('cloud-start');return new Promise(()=>{});},onRecoveryError:()=>{throw new Error('unexpected');}});
@@ -28,7 +36,7 @@ test('missing configuration and missing auth preserve cloud metadata without glo
 });
 test('cloud fetch failure leaves only pending source state and explicit retry can finish it',async()=>{
  let fail=true;const r=recovery({importCloud:async()=>{if(fail)throw new Error('offline');}});
- await recoverLegacySources(r.deps);assert.equal(r.state().pending,true);assert.match(r.state().message,/offline/);assert.deepEqual(r.events,['local']);
+ await recoverLegacySources(r.deps);assert.equal(r.state().pending,true);assert.doesNotMatch(r.state().message,/offline/);assert.match(r.state().message,/원본/);assert.deepEqual(r.events,['local']);
  fail=false;const result=await recoverLegacySources(r.deps);assert.equal(result.pending,false);assert.deepEqual(r.events,['local','local','final-cleanup']);
 });
 test('a different restored account cannot silently replace the pending source owner',async()=>{
