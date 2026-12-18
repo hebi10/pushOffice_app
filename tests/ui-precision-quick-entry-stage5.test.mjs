@@ -83,8 +83,11 @@ test('precision stage 5 verifies real primary save actions on normal and compact
     assert.ok(capture.includes(name), 'No screenshot recorded: ' + name);
     assert.ok(verify.includes(name + '.png'), 'Missing required screenshot: ' + name);
   }
-  assert.match(capture, /Native confirmation footer actions are unreachable after scrolling/);
-  assert.match(capture, /Compact confirmation footer actions are unreachable after scrolling/);
+  assert.match(capture, /reveal_native_extras\(\)\s+screenshot\("07b-native-confirmation-actions"/);
+  assert.match(capture, /reveal_native_extras\(compact=True\)\s+screenshot\("17b-compact-confirmation-actions"/);
+  assert.match(capture, /if compact or not native_extras_visible\(root, APP\):\s+scroll_native_confirmation\(root\)/);
+  assert.match(capture, /if not native_extras_visible\(root, APP\):\s+raise RuntimeError/);
+  assert.match(capture, /if find\("일정 저장"\) is None or find\("일정 입력 닫기"\) is None:\s+raise RuntimeError/);
   for (const name of ['05-quick-entry', '05a-voice-editor', '07-native-save-preview', '09-native-time-picker', '11-quick-entry-dark', '16-compact-editor']) {
     assert.ok(capture.includes(name));
   }
