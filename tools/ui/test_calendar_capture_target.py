@@ -2,7 +2,9 @@ import unittest
 from datetime import date
 import xml.etree.ElementTree as ET
 
-from calendar_capture_target import agenda_jump_label, day_label, exact_clickable_center, native_scroll_swipe, week_shift
+from calendar_capture_target import (
+    agenda_jump_label, day_label, exact_clickable_center, native_extras_visible, native_scroll_swipe, week_shift,
+)
 
 APP = "com.hebi96.pushOffice_app"
 
@@ -45,6 +47,22 @@ class CalendarCaptureTargetTest(unittest.TestCase):
         self.assertEqual(exact_clickable_center(root, "항공편 탑승 수속 유형 변경", APP), (550, 448))
         self.assertIsNone(exact_clickable_center(root, "항공편 탑승 수속", APP))
         self.assertIsNone(exact_clickable_center(root, "3건 저장 · 1건 무시", APP))
+
+    def test_expanded_fields_can_fit_without_a_scrollable_view(self):
+        root = ET.Element("hierarchy")
+        node(root, "장소 · 회의 링크 · 메모 접기")
+        kind = {"class": "android.widget.EditText"}
+        node(root, "장소", bounds="[10,100][400,180]", **kind)
+        node(root, "회의 링크 (HTTPS)", bounds="[10,180][400,260]", **kind)
+        node(root, "메모", package="other.app", **kind)
+        memo = node(root, "메모", bounds="[0,0][0,0]", **kind)
+        self.assertFalse(native_extras_visible(root, APP))
+        with self.assertRaises(RuntimeError):
+            native_scroll_swipe(root, APP)
+        memo.set("bounds", "[10,260][400,340]")
+        self.assertTrue(native_extras_visible(root, APP))
+        memo.set("enabled", "false")
+        self.assertFalse(native_extras_visible(root, APP))
 
     def test_compact_native_confirmation_swipe_stays_above_fixed_actions(self):
         root=ET.Element("hierarchy")

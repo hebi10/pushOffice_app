@@ -58,6 +58,14 @@ def exact_clickable_center(
     return next(iter(matches), None)
 
 
+def native_extras_visible(root: ET.Element, package: str) -> bool:
+    """A tall viewport can fit all three inputs without a scrollable container."""
+    return all(
+        exact_clickable_center(root, label, package, class_name="android.widget.EditText") is not None
+        for label in ("장소", "회의 링크 (HTTPS)", "메모")
+    )
+
+
 def native_scroll_swipe(root: ET.Element, package: str) -> tuple[int, int, int, int]:
     """Keep both endpoints inside the visible native scroll view above the footer."""
     scroll_views = set()

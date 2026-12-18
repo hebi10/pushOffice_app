@@ -12,7 +12,9 @@ import time
 from datetime import date, datetime, timedelta
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from calendar_capture_target import agenda_jump_label, day_label, exact_clickable_center, native_scroll_swipe, week_shift
+from calendar_capture_target import (
+    agenda_jump_label, day_label, exact_clickable_center, native_extras_visible, native_scroll_swipe, week_shift,
+)
 
 SOURCE_COMMIT = os.environ.get("GITHUB_SHA") or subprocess.check_output(
     ["git", "rev-parse", "HEAD"], text=True
@@ -162,6 +164,19 @@ def tap(label: str, bottom: bool = False, scroll: bool = False) -> None:
 def scroll_native_confirmation(root: ET.Element) -> None:
     swipe = tuple(map(str, native_scroll_swipe(root, APP)))
     adb("shell", "input", "swipe", *swipe, "420")
+
+
+def reveal_native_extras(*, compact: bool = False) -> None:
+    tap("장소 · 회의 링크 · 메모 추가", scroll=True)
+    root = ui_tree()
+    if compact or not native_extras_visible(root, APP):
+        scroll_native_confirmation(root)
+        time.sleep(2)
+        root = ui_tree()
+    if not native_extras_visible(root, APP):
+        raise RuntimeError("Expanded location, meeting link and memo fields must all be visible")
+    if find("일정 저장") is None or find("일정 입력 닫기") is None:
+        raise RuntimeError("Expanded schedule editor must keep save and close actions visible")
 
 
 def tap_exact(label: str, *, class_name: str | None = None, scroll_native: bool = False) -> None:
@@ -356,10 +371,7 @@ try:
         tap("시작 시간 선택 필요")
         screenshot("09-native-time-picker", "native time picker")
         back()
-        tap("장소 · 회의 링크 · 메모 추가", scroll=True)
-        scroll_native_confirmation(ui_tree())
-        if find("일정 저장") is None or find("일정 입력 닫기") is None:
-            raise RuntimeError("Native confirmation footer actions are unreachable after scrolling")
+        reveal_native_extras()
         screenshot("07b-native-confirmation-actions", "expanded extras, header close and bottom save")
         adb("shell", "input", "swipe", "360", "440", "360", "1400", "420")
         time.sleep(2)
@@ -513,10 +525,7 @@ try:
     tap("키보드 내리기")
     require_screen("종료 시간 15:00")
     screenshot("17-compact-confirmation", "details on compact portrait screen")
-    tap("장소 · 회의 링크 · 메모 추가", scroll=True)
-    scroll_native_confirmation(ui_tree())
-    if find("일정 저장") is None or find("일정 입력 닫기") is None:
-        raise RuntimeError("Compact confirmation footer actions are unreachable after scrolling")
+    reveal_native_extras(compact=True)
     screenshot("17b-compact-confirmation-actions", "native save button accessible on narrow screen")
     focus_field("장소", scroll=True)
     require_screen("키보드 내리기")
