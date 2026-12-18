@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import java.security.MessageDigest
 import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArraySet
@@ -80,25 +79,14 @@ internal object InboxStore {
         val now = System.currentTimeMillis()
         if (settings.session != session || !settings.allows(pkg, receivedAt) || receivedAt > now ||
           receivedAt <= settings.cutoff(now) || !InboxPolicy.accepts(title, body, settings.keywords)) return@withLock
-        val digest = MessageDigest.getInstance("SHA-256")
         val room = roomKey?.takeIf { settings.conversations && it.isNotBlank() }
         val photo = image?.takeIf { settings.images && it.size in 1..524288 }
-        val fields = mutableListOf(pkg,key,title,body)
-        room?.let { fields.add(it) }
-        eventKey?.let { fields.add(it) }
-        for (part in fields) {
-          val bytes = part.toByteArray(Charsets.UTF_8)
-          digest.update(bytes.size.toString().toByteArray())
-          digest.update(':'.code.toByte())
-          digest.update(bytes)
-        }
-        if (photo != null && eventKey == null) digest.update(photo)
         val id = UUID.randomUUID().toString()
         val values = ContentValues().apply {
           put("id", id)
           put("roomKey",room)
           put("roomName",roomName?.takeIf { room != null }?.take(120))
-          put("fingerprint", java.util.Base64.getEncoder().encodeToString(digest.digest()))
+          put("fingerprint", InboxAttachmentPolicy.fingerprint(pkg, key, title, body, room, eventKey, receivedAt, photo))
           put("sourceApp", label.ifBlank { pkg }.take(60))
           put("packageName", pkg)
           put("title", title)

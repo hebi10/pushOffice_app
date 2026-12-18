@@ -22,14 +22,27 @@ internal object InboxAttachmentPolicy {
   // Only an app-scoped conversation ID, never a person's name, group label, or notification key.
   fun roomKey(pkg: String, account: String?, id: String?): String? {
     if (id.isNullOrBlank() || id.length > 1024 || (account?.length ?: 0) > 1024) return null
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(digest(listOf(pkg, account.orEmpty(), id)))
+  }
+
+  // A publisher can reuse a notification key indefinitely. Prefer the message's own
+  // timestamp across re-posts, falling back to the OS post time when it is absent.
+  fun fingerprint(pkg: String, key: String, title: String, body: String, room: String?,
+    eventKey: String?, receivedAt: Long, photo: ByteArray?): String {
+    val parts = listOfNotNull(pkg, key, title, body, room, eventKey ?: "post:$receivedAt")
+    return Base64.getEncoder().encodeToString(digest(parts, if (eventKey == null) photo else null))
+  }
+
+  private fun digest(parts: List<String>, photo: ByteArray? = null): ByteArray {
     val hash = MessageDigest.getInstance("SHA-256")
-    for (part in listOf(pkg, account.orEmpty(), id)) {
+    for (part in parts) {
       val bytes = part.toByteArray(Charsets.UTF_8)
       hash.update(bytes.size.toString().toByteArray(Charsets.US_ASCII))
       hash.update(':'.code.toByte())
       hash.update(bytes)
     }
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(hash.digest())
+    if (photo != null) hash.update(photo)
+    return hash.digest()
   }
 
   const val MAX_EDGE = 1280

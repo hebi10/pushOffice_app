@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InboxAttachmentPolicyTest {
+  @Test fun separatePostsWithTheSameKeyAndContentAreKeptButReplaysCollapse() {
+    fun id(posted: Long, event: String? = null, photo: ByteArray? = null) =
+      InboxAttachmentPolicy.fingerprint("pkg", "same-key", "sender", "사진", null, event, posted, photo)
+    val image = byteArrayOf(1, 2)
+    assertEquals(id(100), id(100))
+    assertNotEquals(id(100), id(101))
+    assertNotEquals(id(100, photo = image), id(101, photo = image))
+    assertEquals(id(100, photo = image), id(100, photo = image.copyOf()))
+    assertNotEquals(id(100, photo = image), id(100, photo = byteArrayOf(1)))
+    assertEquals(id(100, "90"), id(101, "90"))
+    assertNotEquals(id(100, "90"), id(101, "91"))
+  }
+
   @Test fun roomIdentityNeverFallsBackToLabelsAndIsScopedByPublisherAndAccount() {
     val key = InboxAttachmentPolicy.roomKey("com.test", "user-a", "same-name-1")
     assertNotNull(key)
