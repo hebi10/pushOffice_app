@@ -2,10 +2,12 @@ import { NativeModule, requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 
 export type InboxKind = 'schedule' | 'memo' | 'ignore';
-export type InboxSettings = { enabled: boolean; packages: string[]; keywords: string[]; days: 7 | 14 | 30 };
+export type InboxSettings = { enabled: boolean; packages: string[]; keywords: string[]; days: number; maxMB: number;
+  images: boolean; conversations: boolean; optionsConfirmed?: boolean; preferredImages?: boolean; preferredConversations?: boolean };
 export type InboxItem = {
   id: string; sourceApp: string; packageName: string; title: string; body: string;
   receivedAt: number; kind: InboxKind; startAt: number | null; state: 'pending' | InboxKind;
+  roomKey?: string | null; roomName?: string | null; hasImage?: boolean;
   icon: string | null; suggestedTitle: string; suggestedDate: string | null;
 };
 export type InboxMemo = {
@@ -13,7 +15,13 @@ export type InboxMemo = {
   createdAt: number; updatedAt: number; scheduleId: string | null;
 };
 export type InboxChoice = { id: string; kind: InboxKind; title: string; startAt?: number | null; expectedState?: 'pending' | 'ignore' };
+export type InboxRequest = {
+  mode: 'settings' | 'home' | 'apps' | 'rooms' | 'items' | 'memos'; source?: string | null; room?: string | null;
+  page?: number; size?: number; filter?: 'all' | 'schedule' | 'memo'; photos?: boolean; search?: string;
+};
 export type InboxSnapshot = {
+  groups: { latest: InboxItem; count: number; pending: number; hasRooms: boolean }[];
+  apps: InboxApp[]; total: number; page: number; itemCount: number; usedBytes: number; storageError: boolean;
   items: InboxItem[]; memos: InboxMemo[]; settings: InboxSettings; accessGranted: boolean;
   organized: number; sources: Record<string, string>;
 };
@@ -21,7 +29,11 @@ export type InboxResult = { saved: string[]; failed: string[]; reminderFailed: b
 export type InboxApp = { packageName: string; name: string };
 
 declare class InboxNativeModule extends NativeModule<{ inboxChanged: () => void }> {
-  snapshot(): Promise<InboxSnapshot & { icons: Record<string, string> }>;
+  snapshot(query: InboxRequest | Record<string,never>): Promise<InboxSnapshot & { icons: Record<string, string> }>;
+  preview(settings: InboxSettings): Promise<{count: number; pending: number; token: string}>;
+  retained(ids: string[]): Promise<boolean>;
+  photo(id: string, thumbnail: boolean): Promise<string | null>;
+  savePhoto(id: string): Promise<boolean>;
   configure(settings: InboxSettings): Promise<void>;
   apps(): Promise<InboxApp[]>;
   confirm(rows: InboxChoice[]): Promise<InboxResult>;
@@ -37,17 +49,23 @@ function native() {
 }
 
 export const Inbox = {
-  snapshot: async (): Promise<InboxSnapshot> => {
-    const data = await native().snapshot();
+  snapshot: async (query?: InboxRequest): Promise<InboxSnapshot> => {
+    const data = await native().snapshot(query ?? {});
     // The bridge transports each icon only once, even in a long thread.
     const icons = data.icons;
-    return { ...data, items: data.items.map(row => ({ ...row, icon: icons[row.packageName] ?? null })) };
+    const withIcon = (row: InboxItem) => ({ ...row, icon: icons[row.packageName] ?? null });
+    return { ...data, items: data.items.map(withIcon),
+      groups: data.groups.map(group => ({ ...group, latest: withIcon(group.latest) })) };
   },
   subscribe: (fn: () => void) => {
     const listener = moduleInstance?.addListener('inboxChanged', fn);
     return () => { listener?.remove(); };
   },
-  configure: async (settings: InboxSettings) => native().configure(settings),
+  retained: async (ids: string[]) => native().retained(ids),
+  photo: async (id: string, thumbnail: boolean) => native().photo(id, thumbnail),
+  savePhoto: async (id: string) => native().savePhoto(id),
+  preview: async (settings: InboxSettings) => native().preview(settings),
+  configure: async (settings: InboxSettings & {previewToken?: string}) => native().configure(settings),
   apps: async () => native().apps(),
   confirm: async (rows: InboxChoice[]) => native().confirm(rows),
   editMemo: async (id: string, updatedAt: number, title: string, body: string) =>

@@ -45,3 +45,15 @@ export function groupByPackage(items: InboxItem[]) {
   }
   return [...groups.values()].sort((a,b) => b.latest.receivedAt - a.latest.receivedAt);
 }
+
+export const pageSizes = [10,30,50,100,200] as const;
+
+export function readPageSize(saved: string | null) {
+  return pageSizes.find(size=>String(size)===saved) ?? 30;
+}
+
+export function pageRange(total: number, requested: number, size: number) {
+  const pages = Math.max(1,Math.ceil(total/size));
+  const page = Math.min(Math.max(1,requested),pages);
+  return { page, pages, start:total ? (page-1)*size+1 : 0, end:Math.min(total,page*size) };
+}

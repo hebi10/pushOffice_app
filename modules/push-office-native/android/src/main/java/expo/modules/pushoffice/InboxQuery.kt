@@ -1,0 +1,101 @@
+package expo.modules.pushoffice
+
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+
+internal typealias InboxRow = Map<String, Any?>
+
+/** Filter in SQLite before paging. Neither the gallery bytes nor the deduplication key cross this bridge. */
+internal object InboxQuery {
+  data class Page(
+    val total: Int = 0, val page: Int = 1, val items: List<InboxRow> = emptyList(),
+    val groups: List<InboxRow> = emptyList(), val memos: List<InboxRow> = emptyList(),
+    val apps: List<InboxRow> = emptyList()
+  )
+
+  private fun Cursor.row(): InboxRow = columnNames.mapIndexedNotNull { i, name ->
+    when (name) {
+      "fingerprint", "byteSize", "matched", "pending", "rooms", "newest" -> null
+      "hasImage" -> name to (getInt(i) != 0)
+      else -> name to when (getType(i)) {
+        Cursor.FIELD_TYPE_NULL -> null
+        Cursor.FIELD_TYPE_INTEGER -> getLong(i)
+        else -> getString(i)
+      }
+    }
+  }.toMap()
+
+  fun read(db: SQLiteDatabase, query: Map<String, Any?>): Page {
+    val mode = query["mode"] as? String ?: return Page()
+    require(mode in setOf("apps", "rooms", "items", "home", "memos"))
+    val memo = mode == "memos"
+    val table = if (memo) "inbox_memos" else "inbox_items"
+    val conditions = mutableListOf<String>()
+    val args = mutableListOf<String>()
+    val source = query["source"] as? String
+    if (mode == "rooms") require(!source.isNullOrEmpty())
+    if (source != null) {
+      conditions.add("packageName=?")
+      args.add(source)
+    }
+    if (mode == "home") {
+      conditions.add("state='pending'")
+      val kind = query["filter"] as? String
+      if (kind != null && kind != "all") {
+        conditions.add("kind=?")
+        args.add(kind)
+      }
+    }
+    if (!memo) {
+      (query["room"] as? String)?.let { room ->
+        if (room.isEmpty()) conditions.add("roomKey IS NULL")
+        else { conditions.add("roomKey=?"); args.add(room) }
+      }
+      if (query["photos"] == true) conditions.add("hasImage=1")
+    }
+    val search = (query["search"] as? String)?.trim().orEmpty()
+    if (search.isNotEmpty()) {
+      val fields = listOf("sourceApp","packageName","title","body") + if (memo) emptyList() else listOf("roomName")
+      conditions.add(fields.joinToString(" OR ", "(", ")") { "instr(lower($it),lower(?))>0" })
+      fields.forEach { args.add(search) }
+    }
+    val where = if (conditions.isEmpty()) "" else " WHERE " + conditions.joinToString(" AND ")
+    val group = when (mode) {
+      "apps" -> " GROUP BY packageName"
+      "rooms" -> " GROUP BY roomKey"
+      else -> ""
+    }
+    val from = " FROM $table$where$group"
+    val values = args.toTypedArray()
+    val total = db.rawQuery("SELECT count(*) FROM (SELECT 1$from)", values).use { it.moveToFirst(); it.getInt(0) }
+    val size = (query["size"] as? Number)?.toInt()?.takeIf { it in setOf(10,30,50,100,200) } ?: 30
+    val page = ((query["page"] as? Number)?.toInt() ?: 1).coerceIn(1, (total - 1).coerceAtLeast(0) / size + 1)
+    val limit = " LIMIT $size OFFSET " + ((page - 1) * size)
+    if (group.isNotEmpty()) {
+      // SQLite selects bare columns from the unique maximum. Include rowid to break equal-time ties.
+      val sql = """SELECT *, count(*) AS matched, sum(state='pending') AS pending,
+        sum(roomKey IS NOT NULL) AS rooms, max(printf('%019d%019d',receivedAt,rowid)) AS newest
+        $from ORDER BY newest DESC $limit"""
+      val groups = db.rawQuery(sql,values).use { c ->
+        buildList {
+          while (c.moveToNext()) add(mapOf("latest" to c.row(),
+            "count" to c.getInt(c.getColumnIndexOrThrow("matched")),
+            "pending" to c.getInt(c.getColumnIndexOrThrow("pending")),
+            "hasRooms" to (c.getInt(c.getColumnIndexOrThrow("rooms")) > 0)))
+        }
+      }
+      return Page(total,page,groups=groups)
+    }
+    val time = if (memo) "createdAt" else "receivedAt"
+    val rows = db.rawQuery("SELECT *$from ORDER BY $time DESC,rowid DESC $limit",values).use { c ->
+      buildList { while (c.moveToNext()) add(c.row()) }
+    }
+    if (memo) return Page(total,page,memos=rows)
+    val apps = if (mode != "home") emptyList() else db.rawQuery(
+      "SELECT packageName, sourceApp, max(receivedAt) FROM inbox_items WHERE state='pending' GROUP BY packageName ORDER BY 3 DESC",
+      null).use { c ->
+      buildList { while (c.moveToNext()) add(mapOf("packageName" to c.getString(0), "name" to c.getString(1))) }
+    }
+    return Page(total,page,items=rows,apps=apps)
+  }
+}
