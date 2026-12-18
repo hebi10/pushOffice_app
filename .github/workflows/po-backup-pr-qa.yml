@@ -8,6 +8,9 @@ on:
       - '.github/ci/retry-gradle-resolution.sh'
       - 'modules/push-office-native/android/src/main/java/expo/modules/pushoffice/LocalBackup*.kt'
       - 'modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ScheduleCategory.kt'
+      - 'modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntry*.kt'
+      - 'modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ScheduleParser.kt'
+      - 'modules/push-office-native/android/src/androidTest/java/expo/modules/pushoffice/QuickEntryActivityUiTest.kt'
       - 'modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ScheduleStore.kt'
       - 'modules/push-office-native/android/src/androidTest/java/expo/modules/pushoffice/ScheduleCategoryMigrationTest.kt'
       - 'modules/push-office-native/android/src/main/java/expo/modules/pushoffice/PushOfficeNativeModule.kt'
@@ -68,7 +71,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run targeted encrypted backup and restore tests
+      - name: Test encrypted backup, restore and the native schedule editor
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29
@@ -86,7 +89,7 @@ jobs:
           root = Path('modules/push-office-native/android/build/outputs/androidTest-results/connected')
           cases = [case for report in root.rglob('TEST-*.xml') for case in ElementTree.parse(report).iter('testcase')]
           names = {(case.attrib['classname'], case.attrib['name']) for case in cases}
-          if len(names) < 16 or any(case.find(tag) is not None for case in cases for tag in ('failure', 'error', 'skipped')):
+          if len(names) < 30 or any(case.find(tag) is not None for case in cases for tag in ('failure', 'error', 'skipped')):
               raise SystemExit(f'Incomplete instrumentation evidence ({len(names)} distinct cases). Check XML for missing, failed or skipped tests.')
           print(f'Verified {len(names)} distinct Android instrumentation cases')
           PY
@@ -100,5 +103,6 @@ jobs:
             android/**/build/outputs/androidTest-results/connected/**
             modules/push-office-native/android/build/reports/androidTests/connected/**
             modules/push-office-native/android/build/outputs/androidTest-results/connected/**
+            modules/push-office-native/android/build/outputs/connected_android_test_additional_output/**/quick-entry-*.png
           if-no-files-found: error
           retention-days: 14

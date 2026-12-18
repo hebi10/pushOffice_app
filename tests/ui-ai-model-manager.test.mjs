@@ -29,11 +29,15 @@ test('model downloads are explicit, verified and app-owned, with delete and reco
 });
 
 test('Quick entry uses the local parser without an AI fallback', () => {
-  const code = readFileSync(new URL('../modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt', import.meta.url), 'utf8');
-  assert.ok(code.includes("ScheduleParser.parse"), "ScheduleParser.parse");
-  assert.ok(!code.includes("NanoClient"), "!NanoClient");
-  assert.ok(!code.includes("AiModelRunner"), "!AiModelRunner");
-  assert.ok(code.includes("ScheduleRuntime.save"), "ScheduleRuntime.save");
+  const dir = 'modules/push-office-native/android/src/main/java/expo/modules/pushoffice/';
+  const activity = read(dir + 'QuickEntryActivity.kt');
+  const form = read(dir + 'QuickEntryForm.kt');
+  const draft = read(dir + 'QuickEntryDraft.kt');
+  assert.match(form, /draft\.input\(it, ZonedDateTime\.now\(zone\)\)/);
+  assert.match(draft, /ScheduleParser\.parse\(/);
+  assert.doesNotMatch(activity + form + draft, /NanoClient|AiModelRunner/);
+  assert.doesNotMatch(form + draft, /ScheduleRuntime\.save/);
+  assert.match(activity, /ScheduleRuntime\.save\(this,draft\)/);
 });
 
 test('Consent settings contain no model actions', () => {

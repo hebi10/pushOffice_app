@@ -33,8 +33,19 @@ class ShareTextDeviceTest {
       .putExtra("entryMode","sharedText").putExtra(SharedScheduleText.EXTRA,input)).use { scenario ->
       scenario.onActivity { activity ->
         val all=views(activity.window.decorView)
-        assertEquals(input,all.filterIsInstance<EditText>().first().text.toString())
+        val title = all.filterIsInstance<EditText>().single { it.contentDescription == "일정 제목" }
+        assertEquals(input, title.text.toString())
+        assertTrue(all.any { it.contentDescription == "시작 시간 15:00" })
         assertTrue(all.filterIsInstance<TextView>().any { it.text.toString().contains("공유한 텍스트를 확인") })
+        title.setText("내일 오후 4시 수정된 공유 일정")
+        assertEquals(count,ScheduleStore(context).use { it.all().size })
+      }
+      scenario.recreate()
+      scenario.onActivity { activity ->
+        val all = views(activity.window.decorView)
+        val title = all.filterIsInstance<EditText>().single { it.contentDescription == "일정 제목" }
+        assertEquals("내일 오후 4시 수정된 공유 일정", title.text.toString())
+        assertTrue(all.any { it.contentDescription == "시작 시간 16:00" })
         assertEquals(count,ScheduleStore(context).use { it.all().size })
       }
     }

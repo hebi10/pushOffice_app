@@ -5,6 +5,7 @@ import test from 'node:test';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const prefix = 'modules/push-office-native/android/src/main/';
 const native = read(prefix + 'java/expo/modules/pushoffice/QuickEntryActivity.kt');
+const form = read(prefix + 'java/expo/modules/pushoffice/QuickEntryForm.kt');
 const tile = read(prefix + 'java/expo/modules/pushoffice/ScheduleTileService.kt');
 const tileIcon = read(prefix + 'res/drawable/ic_schedule_tile.xml');
 const widgetViews = read(prefix + 'java/expo/modules/pushoffice/ScheduleWidgetViews.kt');
@@ -58,32 +59,43 @@ test('10-E day/night Android resources and native action colors match React Nati
       mode + ' ' + background + '/' + foreground);
   }
   const exactColors = [
-    'private val actionColor: Int get() = if(isDark) Color.rgb(231,233,236) else Color.rgb(35,38,43)',
-    'private val onPrimary: Int get() = if(isDark) Color.rgb(17,19,21) else Color.WHITE',
-    'private val surface: Int get() = if(isDark) Color.rgb(28,31,34) else Color.WHITE',
-    'private val foregroundColor: Int get() = if(isDark) Color.rgb(245,246,247) else Color.rgb(28,30,33)',
-    'private val secondary: Int get() = if(isDark) Color.rgb(177,182,189) else Color.rgb(93,98,105)',
-    'private val fieldBackground: Int get() = if(isDark) Color.rgb(41,45,49) else Color.rgb(236,238,241)',
-    'private val inputBorder: Int get() = if(isDark) Color.rgb(119,127,136) else Color.rgb(129,136,145)',
-    'private val dangerColor: Int get() = if(isDark) Color.rgb(255,120,120) else Color.rgb(180,35,24)',
+    'val actionColor: Int get() = if(isDark) Color.rgb(231,233,236) else Color.rgb(35,38,43)',
+    'val onPrimary: Int get() = if(isDark) Color.rgb(17,19,21) else Color.WHITE',
+    'val surface: Int get() = if(isDark) Color.rgb(28,31,34) else Color.WHITE',
+    'val foregroundColor: Int get() = if(isDark) Color.rgb(245,246,247) else Color.rgb(28,30,33)',
+    'val secondary: Int get() = if(isDark) Color.rgb(177,182,189) else Color.rgb(93,98,105)',
+    'val fieldBackground: Int get() = if(isDark) Color.rgb(41,45,49) else Color.rgb(236,238,241)',
+    'val inputBorder: Int get() = if(isDark) Color.rgb(119,127,136) else Color.rgb(129,136,145)',
+    'val dangerColor: Int get() = if(isDark) Color.rgb(255,120,120) else Color.rgb(180,35,24)',
   ];
   for (const role of exactColors) assert.ok(native.includes(role), role);
 });
 
 test('10-E preserves native explicit themes, actions, errors and opt-in microphone behavior', () => {
-  assert.doesNotMatch(native, /\bblue\b|Color\.rgb\(96,165,250\)|Color\.rgb\(37,99,235\)/);
+  assert.doesNotMatch(native + form, /\bblue\b|Color\.rgb\(96,165,250\)|Color\.rgb\(37,99,235\)/);
   assert.match(native, /setColorFilter\(actionColor\)/);
-  assert.match(native, /setTextColor\(dangerColor\)/);
-  assert.match(native, /"dark" -> setTheme\(R\.style\.PushOfficeDialogDark\)/);
-  assert.match(native, /"light" -> setTheme\(R\.style\.PushOfficeDialogLight\)/);
-  assert.match(native, /optionalTools.visibility=if\(optionalTools.visibility==View.VISIBLE\)/);
-  assert.match(native, /minHeight=dp\(50\)/);
-  assert.match(native, /minimumHeight=dp\(48\)/);
-  assert.match(native, /button\("내용 확인"\)/);
+  assert.match(form, /setTextColor\(host\.dangerColor\)/);
+  assert.match(form, /setTextColor\(if \(primary\) host\.onPrimary else textColor\)/);
+  assert.match(form, /mic\.setColorFilter\(if \(active\) host\.dangerColor else muted\)/);
+  assert.match(native, /setTheme\(if \(isDark\) R\.style\.PushOfficeEntryDark else R\.style\.PushOfficeEntryLight\)/);
+  assert.match(form, /minHeight = dp\(48\)/);
+  assert.match(form, /minimumHeight = dp\(48\)/);
+  assert.match(form, /action\("저장", true, onSave\)/);
+  assert.match(form, /action\("일정 저장", true, onSave\)/);
   assert.match(native, /ScheduleRuntime\.save\(this,draft\)/);
   assert.match(native, /NotificationSuggestionStore\.dismiss\(this, suggestionId\)/);
   assert.doesNotMatch(native, /if\(voice\) beginSpeech\(/);
   const explicit = read(prefix + 'res/values/explicit-dialog-themes.xml');
+  for (const [style, accent, background] of [
+    ['PushOfficeEntryLight', '#23262B', '#F5F6F8'],
+    ['PushOfficeEntryDark', '#E7E9EC', '#121416'],
+  ]) {
+    const body = explicit.split('<style name="' + style + '"')[1]?.split('</style>')[0];
+    assert.ok(body);
+    assert.doesNotMatch(body, /\.Dialog\.|windowIsTranslucent/);
+    assert.ok(body.includes('<item name="android:colorAccent">' + accent + '</item>'));
+    assert.ok(body.includes('<item name="android:windowBackground">' + background + '</item>'));
+  }
   for (const [style, color, text] of [
     ['PushOfficeDialogLight', '#23262B', '#1C1E21'],
     ['PushOfficeDialogDark', '#E7E9EC', '#F5F6F7'],

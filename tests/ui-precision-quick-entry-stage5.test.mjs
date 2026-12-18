@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const native = source('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt');
+const folder = 'modules/push-office-native/android/src/main/java/expo/modules/pushoffice/';
+const native = source(folder + 'QuickEntryActivity.kt');
+const form = source(folder + 'QuickEntryForm.kt');
+const draft = source(folder + 'QuickEntryDraft.kt');
 const capture = source('tools/ui/capture_android.py');
 const verify = source('tools/ui/verify_captures.py');
 const section = (a, b) => {
@@ -14,8 +17,8 @@ const section = (a, b) => {
 };
 
 test('precision stage 5 enlarges bounded chooser artwork and primary/secondary choices', () => {
-  const chooser = section('private fun chooser()', 'private fun sectionLabel(');
-  assert.match(chooser, /window\.setGravity\(Gravity\.BOTTOM\)/);
+  const chooser = section('private fun chooser()', 'private fun emptyEntry(');
+  assert.match(chooser, /Gravity\.BOTTOM or Gravity\.CENTER_HORIZONTAL/);
   assert.match(chooser, /val maxHeight=/);
   assert.match(chooser, /dp\(140\),dp\(106\)/);
   assert.match(chooser, /minimumHeight=dp\(72\)/);
@@ -26,41 +29,43 @@ test('precision stage 5 enlarges bounded chooser artwork and primary/secondary c
   assert.match(chooser, /R\.drawable\.quick_entry_mono/);
 });
 
-test('precision stage 5 keeps editor centered, shorter and main confirmation last', () => {
-  const page = section('private fun page(', 'private fun chooser()');
-  const editor = section('private fun editor(voice: Boolean)', 'private fun preview(');
-  assert.match(page, /window\.setGravity\(Gravity\.CENTER\)/);
-  assert.match(page, /object: ScrollView\(this\)/);
-  assert.match(page, /setPadding\(dp\(18\),dp\(14\),dp\(18\),dp\(16\)\)/);
-  assert.match(editor, /transcript=field\("일정 내용"/);
-  assert.match(editor, /sectionLabel\("음성 입력"/);
-  assert.doesNotMatch(editor, /sectionLabel\("기기 AI"/);
-  assert.doesNotMatch(editor, /pairedButtons\("기기 AI로 해석"/);
-  assert.match(editor, /button\("직접 날짜와 시간 지정"\)/);
-  assert.match(editor, /button\("내용 확인"\)/);
-  assert.ok(editor.lastIndexOf('button("뒤로")') < editor.lastIndexOf('button("내용 확인")'));
-  assert.doesNotMatch(editor, /if\(voice\) beginSpeech\(/);
-  assert.match(editor, /if\(voice\) status\.text=/);
+test('precision stage 5 keeps a single title field, immediate recognition and optional microphone in the full-screen editor', () => {
+  const editor = section('private fun editor(voice: Boolean)', 'private fun closeEditor()');
+  assert.match(editor, /display\(entry, !voice\)/);
+  assert.match(editor, /if \(voice\) status\.text=/);
+  assert.doesNotMatch(editor, /if \(voice\) beginSpeech\(/);
+  assert.match(editor, /form\.install\(focus\)/);
+  assert.match(form, /host\.setContentView\(frame\)/);
+  assert.match(form, /if \(focus\) \{\s*transcript\.requestFocus\(\)/);
+  assert.match(form, /title\.addView\(transcript, fill\(\)\)\s+title\.addView\(mic, square\(\)\)/);
+  assert.match(form, /body\.addView\(title\)\s+body\.addView\(recognition,/);
+  assert.match(form, /draft\.input\(it, ZonedDateTime\.now\(zone\)\)\s+update\(\)/);
+  assert.match(form, /draft\.recognized -> "자동 인식/);
+  assert.match(draft, /ScheduleParser\.parse\(text, reference, date\)/);
+  assert.doesNotMatch(form, /음성 도구 펼치기|기기 AI로 해석|내용 확인|입력으로 돌아가기/);
 });
 
-test('precision stage 5 makes confirmation input fields compact but preserves local parsing and save', () => {
-  const form = section('private fun form(', 'private fun field(');
-  const field = section('private fun field(', 'private fun button(');
-  for (const label of ['일정 제목', '날짜 (YYYY-MM-DD)', '시간 (HH:mm)', '종료 날짜 (YYYY-MM-DD)', '종료 시간 (HH:mm)']) {
-    assert.ok(form.includes('field("' + label), 'Missing editable field ' + label);
+test('precision stage 5 keeps compact editor controls, protected local save and explicit confirmation of overlaps', () => {
+  const save = section('private fun save()', 'private fun showBrandedDialog(');
+  for (const name of ['일정 제목', '장소', '회의 링크 (HTTPS)', '메모']) {
+    assert.ok(form.includes('input("' + name + '"'), 'Missing editable field ' + name);
   }
-  assert.equal((form.match(/compact=true/g) || []).length, 8);
-  assert.match(field, /compact: Boolean=false/);
-  assert.match(field, /dp\(if\(compact\) 6 else 10\)/);
+  assert.match(form, /minimumHeight = dp\(48\)/);
   assert.match(form, /DatePickerDialog\(/);
   assert.match(form, /TimePickerDialog\(/);
-  assert.match(form, /repeatCard\.addView\(spinner/);
-  assert.match(form, /val formZone=original\?\.let\(::eventZone\)/);
-  assert.match(form, /ScheduleTime\.validate\(draft,now\)/);
-  assert.match(form, /ScheduleSerial\.withLock/);
-  assert.match(form, /it\.get\(original\.id\) \}==original/);
-  assert.match(form, /ScheduleRuntime\.save\(this,draft\)/);
-  assert.ok(form.indexOf('button("입력으로 돌아가기")') < form.indexOf('button(if(original==null) "일정 저장"'));
+  assert.match(form, /option\("반복", repeatChoice\)/);
+  assert.match(form, /draft\.pickRepeat\(repeats\[position\]\)/);
+  assert.match(form, /startTime\.show\(!draft\.allDay\)\s+endTime\.show\(!draft\.allDay\)/);
+  assert.match(form, /extraFields\.show\(state\.expanded\)/);
+  assert.match(save, /val formZone = form\.zone/);
+  assert.match(save, /ScheduleTime\.validate\(draft,now\)/);
+  assert.match(save, /ScheduleSerial\.withLock/);
+  assert.match(save, /it\.get\(original\.id\) \}==original/);
+  assert.match(save, /ScheduleRuntime\.save\(this,draft\)/);
+  assert.match(save, /ScheduleConflicts\.find\(draft, it\.all\(\), now, formZone\)/);
+  assert.match(save, /if \(overlaps\.isEmpty\(\)\) persistDraft\(\)/);
+  assert.match(save, /setPositiveButton\("그대로 저장"\) \{ _, _ -> persistDraft\(\) \}/);
+  assert.match(save, /setOnCancelListener \{ saving\s*=\s*false \}/);
 });
 
 test('precision stage 5 keeps voice opt-in and native AI cancellation', () => {
@@ -69,8 +74,8 @@ test('precision stage 5 keeps voice opt-in and native AI cancellation', () => {
   assert.match(speech, /Manifest\.permission\.RECORD_AUDIO/);
   assert.match(native, /session\.inputChanged\(\); cancelModel\(\)/);
   assert.match(native, /override fun onPause\(\) \{ session\.pause\(\); stopSpeech\(\); cancelModel\(\); super\.onPause\(\) \}/);
-  assert.match(native, /"dark" -> setTheme\(R\.style\.PushOfficeDialogDark\)/);
-  assert.match(native, /"light" -> setTheme\(R\.style\.PushOfficeDialogLight\)/);
+  assert.match(native, /"dark" -> true\s+"light" -> false/);
+  assert.match(native, /setTheme\(if \(isDark\) R\.style\.PushOfficeEntryDark else R\.style\.PushOfficeEntryLight\)/);
 });
 
 test('precision stage 5 verifies real primary save actions on normal and compact screens', () => {

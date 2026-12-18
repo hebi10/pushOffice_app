@@ -16,10 +16,16 @@ test('Home defaults to pending only', () => {
 });
 
 test('Recording is opt-in within the native editor', () => {
-  const code = readFileSync(new URL('../modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt', import.meta.url), 'utf8');
-  assert.ok(code.includes("음성 입력 시작"), "음성 입력 시작");
-  assert.ok(code.includes("음성 입력 중지"), "음성 입력 중지");
-  assert.ok(!code.includes("if(voice) beginSpeech()"), "!if(voice) beginSpeech()");
+  const dir = 'modules/push-office-native/android/src/main/java/expo/modules/pushoffice/';
+  const activity = read(dir + 'QuickEntryActivity.kt');
+  const form = read(dir + 'QuickEntryForm.kt');
+  assert.match(form, /"음성 입력 시작", onVoice/);
+  assert.match(form, /"음성 입력 중지"/);
+  assert.match(activity, /"voice" -> editor\(true\)/);
+  const entry = activity.slice(activity.indexOf('private fun editor('), activity.indexOf('private fun display('));
+  assert.match(entry, /if \(voice\) status\.text=/);
+  assert.doesNotMatch(entry, /beginSpeech\(|requestPermissions\(/);
+  assert.match(activity, /SpeechRecognizer\.createOnDeviceSpeechRecognizer\(this\)/);
 });
 
 test('Calendar marks distinguish Google and local data', () => {

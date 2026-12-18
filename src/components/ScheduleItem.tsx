@@ -17,7 +17,9 @@ const REPEAT_LABEL: Record<string, string> = {
   yearly: '매년 반복',
 };
 
-export function ScheduleItem({ schedule, variant = 'default', continuing = false }: { schedule: ScheduleDoc; continuing?: boolean; variant?: 'default' | 'calendar' | 'search' }) {
+export function ScheduleItem({ schedule, variant = 'default', continuing = false, calendarSource }: {
+  schedule: ScheduleDoc; continuing?: boolean; variant?: 'default' | 'calendar' | 'search'; calendarSource?: string;
+}) {
   const { colors } = useTheme();
   const layout = useAdaptiveLayout();
   const calendar = variant === 'calendar';
@@ -39,7 +41,7 @@ export function ScheduleItem({ schedule, variant = 'default', continuing = false
   return (
     <TouchableOpacity
       accessibilityRole="button"
-      accessibilityLabel={`${schedule.title}, ${dateStr} ${time}${endLabel ? ` ${endLabel}` : ''}, ${categoryLabel}${completed ? ", 완료" : ""}, 일정 상세`}
+      accessibilityLabel={`${schedule.title}, ${dateStr} ${time}${endLabel ? ` ${endLabel}` : ''}, ${categoryLabel}${completed ? ", 완료" : ""}${calendar && calendarSource ? ', ' + calendarSource : ''}, 일정 상세`}
       accessibilityState={{ disabled: !schedule.id }}
       disabled={!schedule.id}
       activeOpacity={0.8}
@@ -51,7 +53,7 @@ export function ScheduleItem({ schedule, variant = 'default', continuing = false
       }}
       style={[styles.container, calendar ? styles.calendarContainer : null, { backgroundColor: colors.surface, borderColor: colors.surfaceBorder }]}
     >
-      <View style={[styles.accentRail, { backgroundColor: colors.primary }]} />
+      {!calendar && <View style={[styles.accentRail, { backgroundColor: colors.primary }]} />}
       <View style={[styles.timeCol, layout.narrow && {width:undefined,minWidth:62,maxWidth:'38%'}]}>
         <Text style={[styles.time, { color: colors.primary }]}>{time}</Text>
         {endLabel && sameDayEnd ? (
@@ -60,6 +62,7 @@ export function ScheduleItem({ schedule, variant = 'default', continuing = false
       </View>
       <View style={styles.content}>
         <Text style={[styles.title, calendar ? styles.calendarTitle : null, { color: colors.text }]} numberOfLines={layout.narrow ? undefined : calendar ? 3 : 2}>{schedule.title}</Text>
+        {calendar && calendarSource ? <Text style={[styles.date, {color: colors.textSecondary}]}>{calendarSource}</Text> : null}
         {showMeta ? <View style={styles.metaRow}>
           {!calendar ? <Text style={[styles.date, { color: colors.textSecondary }]}>{search && repeatLabel ? '반복 기준일 · ' : ''}{dateStr}</Text> : null}
           {schedule.category || search ? <Text style={[styles.date, { color: colors.textSecondary }]}>{categoryLabel}</Text> : null}

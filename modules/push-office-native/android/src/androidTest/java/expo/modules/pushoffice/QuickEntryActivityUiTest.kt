@@ -57,9 +57,13 @@ class QuickEntryActivityUiTest {
           }
         }
         val scroll = views(activity).filterIsInstance<ScrollView>().single()
-        assertTrue("Dialog must not expand across a tablet", activity.window.attributes.width <= 400 * density)
-        assertTrue("Dialog must fit the display", activity.window.decorView.height <= activity.resources.displayMetrics.heightPixels)
+        assertTrue("Chooser must not expand across a tablet", scroll.width <= 400 * density)
+        val viewport = Rect()
+        assertTrue(scroll.getGlobalVisibleRect(viewport))
+        assertEquals("Chooser must fit the window", scroll.height, viewport.height())
         scroll.scrollTo(0, scroll.getChildAt(0).height)
+        assertTrue("The last action must be reachable", control(activity, VOICE_CHOICE).getGlobalVisibleRect(Rect()))
+        scroll.scrollTo(0, 0)
         val close = views(activity).filterIsInstance<TextView>().single { it.contentDescription == context.getString(R.string.quick_entry_close) }
         val visible = Rect()
         assertTrue("Close must remain reachable by scrolling", close.getGlobalVisibleRect(visible))
@@ -71,10 +75,10 @@ class QuickEntryActivityUiTest {
   @Test fun textChoiceOpensTheExistingEditorAndReturningRestoresTheChooser() {
     launch().use { scenario ->
       scenario.onActivity { activity ->
-        views(activity).single { it.contentDescription == TEXT_CHOICE }.performClick()
-        assertTrue(views(activity).any { it is EditText })
-        assertTrue(texts(activity).contains("모든 입력은 기기에서 처리합니다."))
-        views(activity).filterIsInstance<TextView>().single { it.text.toString() == "뒤로" }.performClick()
+        control(activity, TEXT_CHOICE).performClick()
+        assertTrue(texts(activity).contains("일정 추가"))
+        assertTrue(field(activity, "일정 제목").text.isEmpty())
+        control(activity, "일정 입력 닫기").performClick()
         assertTrue(views(activity).any { it.contentDescription == TEXT_CHOICE })
         assertTrue(views(activity).none { it is EditText })
       }
@@ -82,285 +86,235 @@ class QuickEntryActivityUiTest {
   }
 
   @Test fun editorHasFixedActionsAndStepFeedback() {
+    val permission = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
     launch().use { scenario ->
-      scenario.onActivity { activity ->
-        assertTrue(texts(activity).contains("1 / 3 · 입력 방식 선택"))
-        views(activity).single { it.contentDescription == TEXT_CHOICE }.performClick()
-      }
+      scenario.onActivity { activity -> control(activity, TEXT_CHOICE).performClick() }
       InstrumentationRegistry.getInstrumentation().waitForIdleSync()
       scenario.onActivity { activity ->
-        assertTrue(texts(activity).contains("2 / 3 · 일정 내용 작성"))
-        assertTrue(texts(activity).contains("모든 입력은 기기에서 처리합니다."))
-        val buttons = views(activity).filterIsInstance<Button>()
-        val back = buttons.single { it.text.toString() == "뒤로" }
-        val next = buttons.single { it.text.toString() == "내용 확인" }
-        assertSame("Step 2 actions must stay together in a fixed footer", back.parent, next.parent)
-        assertEquals("The editor must preserve keyboard resize behavior",
-          WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+        assertEquals(WindowManager.LayoutParams.MATCH_PARENT, activity.window.attributes.width)
+        assertEquals(WindowManager.LayoutParams.MATCH_PARENT, activity.window.attributes.height)
+        assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
           activity.window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
-        assertTrue("Back must be reachable without scrolling", back.getGlobalVisibleRect(Rect()))
-        assertTrue("Confirm must be reachable without scrolling", next.getGlobalVisibleRect(Rect()))
-        assertEquals("Entering text input must not request microphone access",
-          context.checkSelfPermission(Manifest.permission.RECORD_AUDIO),
-          activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
+        val labels = texts(activity)
+        assertTrue(labels.contains("일정 추가"))
+        val zone = ScheduleZone.fallback(ReminderSettings.load(activity).timezone, java.time.ZoneId.systemDefault())
+        assertTrue(labels.contains("저장 기준 시간대 · " + zone.id))
+        assertFalse(labels.any { it.contains("2 / 3") || it.contains("3 / 3") || it == "내용 확인" })
+        assertTrue(control(activity, "일정 입력 닫기").getGlobalVisibleRect(Rect()))
+        assertTrue(action(activity, "저장").getGlobalVisibleRect(Rect()))
+        assertTrue(control(activity, "음성 입력 시작").isClickable)
+        assertTrue(field(activity, "일정 제목").getGlobalVisibleRect(Rect()))
+        assertEquals(permission, activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
       }
     }
   }
 
   @Test fun sizeConfigurationCallbackPreservesEditorViewsAndUnsavedText() {
-    val before = ScheduleStore(context).use { it.all().size }
-    launch().use { scenario ->
+    val before = count()
+    val date = LocalDate.now().plusDays(7)
+    launchEditor(date).use { scenario ->
       scenario.onActivity { activity ->
-        views(activity).single { it.contentDescription == TEXT_CHOICE }.performClick()
-        val input = views(activity).filterIsInstance<EditText>().first()
+        val input = field(activity, "일정 제목")
         input.setText("FoldResizeQA")
+        action(activity, "오후 2시").performClick()
+        action(activity, "장소 · 회의 링크 · 메모 추가").performClick()
+        field(activity, "메모").setText("복귀 후 이어 쓰기")
         val configuration = android.content.res.Configuration(activity.resources.configuration)
         activity.onConfigurationChanged(configuration)
-        assertSame(input, views(activity).filterIsInstance<EditText>().first())
+        assertSame(input, field(activity, "일정 제목"))
         assertEquals("FoldResizeQA", input.text.toString())
-        assertTrue(texts(activity).contains("내용 확인"))
-        assertTrue(activity.window.attributes.width <= 400 * activity.resources.displayMetrics.density)
-        assertEquals(before, ScheduleStore(context).use { it.all().size })
+        assertEquals(WindowManager.LayoutParams.MATCH_PARENT, activity.window.attributes.width)
+      }
+      scenario.recreate()
+      scenario.onActivity { activity ->
+        assertEquals("FoldResizeQA", field(activity, "일정 제목").text.toString())
+        assertStart(activity, date, "14:00")
+        val notes = field(activity, "메모")
+        assertEquals("복귀 후 이어 쓰기", notes.text.toString())
+        assertEquals(View.VISIBLE, (notes.parent as View).visibility)
+        assertEquals(before, count())
       }
     }
   }
 
   @Test fun calendarPreviewIsEditableAndNeverAutoSaves() {
-    val before = ScheduleStore(context).use { it.all().size }
+    val before = count()
     val date = LocalDate.now().plusDays(4)
     val source = "${date.year}년 ${date.monthValue}월 ${date.dayOfMonth}일 오후 3시에 치과 예약"
-    ActivityScenario.launch<QuickEntryActivity>(
-      Intent(context, QuickEntryActivity::class.java).putExtra("entryMode", "text")
-    ).use { scenario ->
+    launchEditor().use { scenario ->
       scenario.onActivity { activity ->
-        val input = views(activity).filterIsInstance<EditText>().first()
+        val input = field(activity, "일정 제목")
         input.setText(source)
-        views(activity).filterIsInstance<TextView>()
-          .first { it.text.toString() == "내용 확인" && it.isClickable }.performClick()
-        assertTrue(texts(activity).contains("일정 확인 및 저장"))
-        assertTrue(texts(activity).contains("3 / 3 · 저장 전 확인"))
-        val fields = views(activity).filterIsInstance<EditText>()
-        assertTrue(fields.any { it.contentDescription == "일정 제목" })
-        assertEquals(date.toString(),
-          fields.first { it.contentDescription == "날짜 (YYYY-MM-DD)" }.text.toString())
-        assertEquals("15:00",
-          fields.first { it.contentDescription == "시간 (HH:mm)" }.text.toString())
-        assertTrue(texts(activity).contains("일정 저장"))
-        assertEquals(before, ScheduleStore(context).use { it.all().size })
+        assertEquals(source, input.text.toString())
+        assertTrue(texts(activity).any { it.startsWith("자동 인식") && it.contains("15:00") })
+        assertStart(activity, date, "15:00")
+        assertTrue(control(activity, "종료 날짜 $date").isClickable)
+        assertTrue(control(activity, "종료 시간 16:00").isClickable)
+        input.setText(source.replace("3시", "4시"))
+        assertStart(activity, date, "16:00")
+        assertTrue(control(activity, "종료 시간 17:00").isClickable)
+        assertEquals(before, count())
       }
     }
-    assertEquals("Opening an editable preview must not save a calendar event",
-      before, ScheduleStore(context).use { it.all().size })
+    assertEquals(before, count())
   }
 
   @Test fun manualDateAndTimeClearInitialWarningButDoNotAutoSave() {
-    val before = ScheduleStore(context).use { it.all().size }
-    launch().use { scenario ->
+    val before = count()
+    val date = LocalDate.now().plusDays(7)
+    launchEditor().use { scenario ->
       scenario.onActivity { activity ->
-        views(activity).single { it.contentDescription == TEXT_CHOICE }.performClick()
-        views(activity).filterIsInstance<Button>()
-          .single { it.text.toString() == "직접 날짜와 시간 지정" }.performClick()
-        val note = views(activity).filterIsInstance<TextView>()
-          .single { it.text.toString() == "날짜와 시간을 확인한 뒤 저장해 주세요." }
-        val warningColor = note.currentTextColor
-        val fields = views(activity).filterIsInstance<EditText>()
-        fields.single { it.contentDescription == "일정 제목" }.setText("일정 안내 테스트")
-        fields.single { it.contentDescription == "날짜 (YYYY-MM-DD)" }
-          .setText(LocalDate.now().plusDays(3).toString())
-        val time = fields.single { it.contentDescription == "시간 (HH:mm)" }
-        time.setText("14:30")
-        assertEquals("입력한 날짜와 시간을 확인한 뒤 저장하세요.", note.text.toString())
-        assertNotEquals(warningColor, note.currentTextColor)
-        assertEquals(before, ScheduleStore(context).use { it.all().size })
-        time.setText("")
-        assertEquals("날짜와 시간을 확인한 뒤 저장해 주세요.", note.text.toString())
-        assertEquals(warningColor, note.currentTextColor)
+        val input = field(activity, "일정 제목")
+        input.setText("$date 팀 면담")
+        assertTrue(control(activity, "시작 날짜 $date").isClickable)
+        assertTrue(control(activity, "시작 시간 선택 필요").isClickable)
+        action(activity, "오전 10시").performClick()
+        assertStart(activity, date, "10:00")
+        action(activity, "오후 2시").performClick()
+        input.append(" 장소 확인")
+        assertStart(activity, date, "14:00")
+        assertTrue(control(activity, "종료 시간 15:00").isClickable)
+        val allDay = views(activity).filterIsInstance<android.widget.CompoundButton>()
+          .single { it.contentDescription == "종일" }
+        assertFalse(allDay.isChecked)
+        allDay.performClick()
+        assertTrue(allDay.isChecked)
+        assertFalse(views(activity).any { it.contentDescription?.toString()?.startsWith("시작 시간 ") == true && it.isShown })
+        allDay.performClick()
+        assertStart(activity, date, "14:00")
+        assertEquals(before, count())
       }
     }
-    assertEquals(before, ScheduleStore(context).use { it.all().size })
   }
 
   @Test fun confirmationKeepsBackAndSaveFixedWhileDirectIsoEditingRemainsOptional() {
-    val before = ScheduleStore(context).use { it.all().size }
-    val date = LocalDate.now().plusDays(4)
-    val spoken = "${date.year}년 ${date.monthValue}월 ${date.dayOfMonth}일 오후 3시에 치과 예약"
-    ActivityScenario.launch<QuickEntryActivity>(
-      Intent(context, QuickEntryActivity::class.java).putExtra("entryMode", "text")
-    ).use { scenario ->
+    val before = count()
+    launchEditor().use { scenario ->
       scenario.onActivity { activity ->
-        val input = views(activity).filterIsInstance<EditText>().first()
-        input.setText(spoken)
-        views(activity).filterIsInstance<TextView>()
-          .single { it.text.toString() == "내용 확인" && it.isClickable }.performClick()
+        field(activity, "일정 제목").setText("내일 오후 3시 일정 검토")
       }
       InstrumentationRegistry.getInstrumentation().waitForIdleSync()
       scenario.onActivity { activity ->
-        val visibleTexts = texts(activity)
-        assertTrue("Display a Korean date first", visibleTexts.any {
-          it.contains("${date.year}년") && it.contains("15:00")
-        })
-        assertTrue("Display actual configured timezone, not a forced conversion",
-          visibleTexts.any { it.startsWith("저장 기준 시간대: ") })
-        val fieldDate = views(activity).filterIsInstance<EditText>()
-          .single { it.contentDescription == "날짜 (YYYY-MM-DD)" }
-        val fieldTime = views(activity).filterIsInstance<EditText>()
-          .single { it.contentDescription == "시간 (HH:mm)" }
-        assertEquals(date.toString(), fieldDate.text.toString())
-        assertEquals("15:00", fieldTime.text.toString())
-        assertEquals("ISO fields must be hidden until requested", View.GONE, (fieldDate.parent.parent as View).visibility)
-        assertEquals(View.GONE, (fieldTime.parent.parent as View).visibility)
-        val buttons = views(activity).filterIsInstance<Button>()
-        val back = buttons.single { it.text.toString() == "입력으로 돌아가기" }
-        val save = buttons.single { it.text.toString() == "일정 저장" }
-        assertSame("Both confirmation actions must share the fixed footer", back.parent, save.parent)
-        assertTrue("Footer must be outside the scroll container", save.parent !is ScrollView)
-        val saveBounds = Rect()
-        val backBounds = Rect()
-        assertTrue("Save must be reachable without scrolling", save.getGlobalVisibleRect(saveBounds))
-        assertTrue("Back must be reachable without scrolling", back.getGlobalVisibleRect(backBounds))
-        assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
-          activity.window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
-        buttons.single { it.text.toString() == "날짜·시간 직접 입력" }.performClick()
-        assertEquals(View.VISIBLE, (fieldDate.parent as View).visibility)
-        assertEquals(View.VISIBLE, (fieldTime.parent as View).visibility)
-        fieldDate.setText("invalid")
-        save.performClick()
-        assertTrue("Invalid date must show a visible footer error", visibleError(activity))
-        assertEquals("Invalid form must not save an event", before, ScheduleStore(context).use { it.all().size })
+        val scroll = views(activity).filterIsInstance<ScrollView>().single()
+        val children = descendants(scroll)
+        val close = control(activity, "일정 입력 닫기")
+        val save = action(activity, "저장")
+        val footer = action(activity, "일정 저장")
+        val keyboard = control(activity, "키보드 내리기")
+        assertFalse("Header and IME actions must stay outside the scrolling form",
+          listOf(close, save, footer, keyboard).any { it in children })
+        assertTrue("Only one bottom action bar may be visible", keyboard.isShown xor footer.isShown)
+        scroll.scrollTo(0, scroll.getChildAt(0).height)
+        assertTrue(close.getGlobalVisibleRect(Rect()))
+        assertTrue(save.getGlobalVisibleRect(Rect()))
+        assertTrue((if (keyboard.isShown) keyboard else footer).getGlobalVisibleRect(Rect()))
+        scroll.scrollTo(0, 0)
+        recordEditor(activity, if (keyboard.isShown) "keyboard" else "details")
+        if (keyboard.isShown) {
+          assertTrue(action(activity, "종일").isShown)
+          assertTrue(action(activity, "오전 10시").isShown)
+          assertTrue(action(activity, "오후 2시").isShown)
+          assertTrue(action(activity, "반복").isShown)
+          keyboard.performClick()
+        }
+        assertEquals(before, count())
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      scenario.onActivity { activity ->
+        if (action(activity, "일정 저장").isShown) recordEditor(activity, "details")
       }
     }
   }
 
   @Test fun calendarTimeOnlyInputPrefillsSelectedDayAndDoesNotSaveUntilApproved() {
     val selected = LocalDate.now().plusDays(12)
-    val before = ScheduleStore(context).use { it.all().size }
-    ActivityScenario.launch<QuickEntryActivity>(
-      Intent(context, QuickEntryActivity::class.java)
-        .putExtra("entryMode", "text")
-        .putExtra(CalendarQuickEntryDate.EXTRA_DATE, selected.toString())
-    ).use { scenario ->
+    val before = count()
+    launchEditor(selected).use { scenario ->
       scenario.onActivity { activity ->
-        assertTrue(texts(activity).any { it.contains("기본 날짜로 사용합니다") })
-        val transcript = views(activity).filterIsInstance<EditText>().first()
-        transcript.setText("오후 3시 치과 예약")
-        views(activity).filterIsInstance<TextView>()
-          .first { it.text.toString() == "내용 확인" && it.isClickable }.performClick()
-        val fields = views(activity).filterIsInstance<EditText>()
-        assertEquals(selected.toString(), fields.single {
-          it.contentDescription == "날짜 (YYYY-MM-DD)"
-        }.text.toString())
-        assertEquals("15:00", fields.single {
-          it.contentDescription == "시간 (HH:mm)"
-        }.text.toString())
-        assertEquals(before, ScheduleStore(context).use { it.all().size })
-        assertTrue(texts(activity).contains("일정 저장"))
+        field(activity, "일정 제목").setText("오후 3시 치과 예약")
+        assertStart(activity, selected, "15:00")
+        assertEquals(before, count())
       }
     }
-    assertEquals(before, ScheduleStore(context).use { it.all().size })
+    assertEquals(before, count())
   }
 
   @Test fun explicitDateInTextOverridesSelectedCalendarDay() {
     val selected = LocalDate.now().plusDays(12)
     val explicit = selected.plusDays(5)
-    val before = ScheduleStore(context).use { it.all().size }
-    ActivityScenario.launch<QuickEntryActivity>(
-      Intent(context, QuickEntryActivity::class.java)
-        .putExtra("entryMode", "text")
-        .putExtra(CalendarQuickEntryDate.EXTRA_DATE, selected.toString())
-    ).use { scenario ->
+    val before = count()
+    launchEditor(selected).use { scenario ->
       scenario.onActivity { activity ->
         val source = "${explicit.year}년 ${explicit.monthValue}월 ${explicit.dayOfMonth}일 오후 2시 치과 예약"
-        views(activity).filterIsInstance<EditText>().first().setText(source)
-        views(activity).filterIsInstance<TextView>()
-          .first { it.text.toString() == "내용 확인" && it.isClickable }.performClick()
-        assertEquals(explicit.toString(), views(activity).filterIsInstance<EditText>()
-          .single { it.contentDescription == "날짜 (YYYY-MM-DD)" }.text.toString())
-        assertEquals("14:00", views(activity).filterIsInstance<EditText>()
-          .single { it.contentDescription == "시간 (HH:mm)" }.text.toString())
-        assertEquals(before, ScheduleStore(context).use { it.all().size })
+        field(activity, "일정 제목").setText(source)
+        assertStart(activity, explicit, "14:00")
+        assertEquals(before, count())
       }
     }
   }
 
   @Test fun manualCalendarEntryPresetsOnlyDateAndNeverGuessesTime() {
     val selected = LocalDate.now().plusDays(14)
-    val before = ScheduleStore(context).use { it.all().size }
-    ActivityScenario.launch<QuickEntryActivity>(
-      Intent(context, QuickEntryActivity::class.java)
-        .putExtra(CalendarQuickEntryDate.EXTRA_DATE, selected.toString())
-    ).use { scenario ->
+    val before = count()
+    launchEditor(selected).use { scenario ->
       scenario.onActivity { activity ->
-        assertTrue(texts(activity).any { it.startsWith("캘린더 선택일:") })
-        views(activity).single { it.contentDescription == TEXT_CHOICE }.performClick()
-        views(activity).filterIsInstance<Button>()
-          .single { it.text.toString() == "직접 날짜와 시간 지정" }.performClick()
-        val fields = views(activity).filterIsInstance<EditText>()
-        assertEquals(selected.toString(), fields.single {
-          it.contentDescription == "날짜 (YYYY-MM-DD)"
-        }.text.toString())
-        assertEquals("", fields.single {
-          it.contentDescription == "시간 (HH:mm)"
-        }.text.toString())
-        views(activity).filterIsInstance<Button>()
-          .single { it.text.toString() == "일정 저장" }.performClick()
-        assertEquals(before, ScheduleStore(context).use { it.all().size })
+        assertFalse(views(activity).any { it.contentDescription == TEXT_CHOICE })
+        field(activity, "일정 제목").setText("선택한 날의 약속")
+        assertTrue(control(activity, "시작 날짜 $selected").isClickable)
+        assertTrue(control(activity, "시작 시간 선택 필요").isClickable)
+        action(activity, "저장").performClick()
+        assertEquals(before, count())
+      }
+      chooseTime(scenario, 14, 30)
+      scenario.onActivity { activity ->
+        assertStart(activity, selected, "14:30")
+        assertTrue(control(activity, "종료 시간 15:30").isClickable)
+        assertEquals(before, count())
       }
     }
-    assertEquals(before, ScheduleStore(context).use { it.all().size })
+    assertEquals(before, count())
   }
 
   @Test fun optionalEndTimeAndFiveRecurrencesRequireUserSaveAndRejectInvalidRange() {
-    val before = ScheduleStore(context).use { it.all().size }
-    val selected = LocalDate.now().plusDays(8)
-    ActivityScenario.launch<QuickEntryActivity>(
-      Intent(context, QuickEntryActivity::class.java).putExtra("entryMode", "text")
-    ).use { scenario ->
+    val before = count()
+    val date = LocalDate.now().plusDays(8)
+    launchEditor().use { scenario ->
       scenario.onActivity { activity ->
-        val source = "${selected.year}년 ${selected.monthValue}월 ${selected.dayOfMonth}일 오후 3시 회의"
-        views(activity).filterIsInstance<EditText>().first().setText(source)
-        views(activity).filterIsInstance<TextView>()
-          .first { it.text.toString() == "내용 확인" && it.isClickable }.performClick()
-        assertTrue(texts(activity).contains("종료 시간 지정"))
-        val end = views(activity).filterIsInstance<EditText>()
-          .single { it.contentDescription == "종료 시간 (HH:mm)" }
-        assertEquals("", end.text.toString())
-        assertEquals(View.GONE, (end.parent.parent as View).visibility)
-        views(activity).filterIsInstance<Button>()
-          .single { it.text.toString() == "종료 시간 지정" }.performClick()
-        assertEquals(View.VISIBLE, (end.parent.parent as View).visibility)
-        assertTrue(texts(activity).contains("종료 날짜 선택"))
-        assertTrue(texts(activity).contains("종료 시간 선택"))
-        val repeat = views(activity).filterIsInstance<android.widget.Spinner>()
-          .single { it.contentDescription == "반복 설정" }
+        field(activity, "일정 제목").setText("$date 15:00 회의")
+        assertStart(activity, date, "15:00")
+        val repeat = control(activity, "반복 설정") as android.widget.Spinner
         assertEquals(5, repeat.adapter.count)
         repeat.setSelection(1)
         assertEquals("매일", repeat.selectedItem.toString())
-        end.setText("14:00")
-        views(activity).filterIsInstance<Button>()
-          .single { it.text.toString() == "일정 저장" }.performClick()
+        control(activity, "종료 시간 16:00").performClick()
+      }
+      chooseTime(scenario, 14, 0)
+      scenario.onActivity { activity ->
+        assertTrue(control(activity, "종료 시간 14:00").isClickable)
+        action(activity, "저장").performClick()
         assertTrue(texts(activity).any { it.contains("종료 시간은 시작 시간 이후") })
-        assertEquals(before, ScheduleStore(context).use { it.all().size })
+        assertEquals(before, count())
+        val repeat = control(activity, "반복 설정") as android.widget.Spinner
         repeat.setSelection(2)
         assertEquals("매주", repeat.selectedItem.toString())
       }
     }
-    assertEquals(before, ScheduleStore(context).use { it.all().size })
+    assertEquals(before, count())
   }
 
   @Test fun optionalExtrasAreEditableAndOnlySaveAfterValidUserConfirmation() {
     val title = "ExtrasQA-" + java.util.UUID.randomUUID().toString().take(8)
     val date = LocalDate.now().plusDays(9)
-    val baseline = ScheduleStore(context).use { it.all().size }
+    val baseline = count()
     var savedId: String? = null
     try {
       ActivityScenario.launch<QuickEntryActivity>(
         Intent(context, QuickEntryActivity::class.java).putExtra("entryMode", "text")
       ).use { scenario ->
         scenario.onActivity { activity ->
-          val input = views(activity).filterIsInstance<EditText>().first()
+          val input = field(activity, "일정 제목")
           input.setText("${date.year}년 ${date.monthValue}월 ${date.dayOfMonth}일 오후 3시 $title")
-          views(activity).filterIsInstance<TextView>()
-            .first { it.text.toString() == "내용 확인" && it.isClickable }.performClick()
+          assertStart(activity, date, "15:00")
 
           val fields = views(activity).filterIsInstance<EditText>()
           val category = views(activity).filterIsInstance<android.widget.Spinner>()
@@ -378,46 +332,45 @@ class QuickEntryActivityUiTest {
           val location = fields.single { it.contentDescription == "장소" }
           val meeting = fields.single { it.contentDescription == "회의 링크 (HTTPS)" }
           val notes = fields.single { it.contentDescription == "메모" }
-          assertEquals(View.GONE, (location.parent.parent as View).visibility)
-          views(activity).filterIsInstance<Button>()
-            .single { it.text.toString() == "장소·링크·메모 입력" }.performClick()
-          assertEquals(View.VISIBLE, (location.parent.parent as View).visibility)
+          assertEquals(View.GONE, (location.parent as View).visibility)
+          action(activity, "장소 · 회의 링크 · 메모 추가").performClick()
+          assertEquals(View.VISIBLE, (location.parent as View).visibility)
           location.setText("회의실 A")
           meeting.setText("javascript:alert(1)")
-          notes.setText("준비물\\n노트북")
-          val save = views(activity).filterIsInstance<Button>()
-            .single { it.text.toString() == "일정 저장" }
-          assertEquals(baseline, ScheduleStore(context).use { it.all().size })
+          notes.setText("준비물\n노트북")
+          val save = action(activity, "저장")
+          assertEquals(baseline, count())
           save.performClick()
           assertTrue(texts(activity).any { it.contains("회의 링크는 계정 정보") })
-          assertEquals(baseline, ScheduleStore(context).use { it.all().size })
+          assertEquals(baseline, count())
           meeting.setText("https://meet.example.org/room")
-          save.performClick()
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        scenario.onActivity { activity ->
+          val footer = action(activity, "일정 저장")
+          (if (footer.isShown) footer else action(activity, "저장")).performClick()
         }
       }
       val saved = ScheduleStore(context).use { store -> store.all().single { it.title == title } }
       savedId = saved.id
+      assertEquals(saved.startAt + 3_600_000L, requireNotNull(saved.endAt))
       assertEquals("work", saved.category)
       assertEquals(listOf(0, 30), saved.reminderOffsets)
       assertEquals("회의실 A", saved.location)
       assertEquals("https://meet.example.org/room", saved.meetingUrl)
-      assertEquals("준비물\\n노트북", saved.notes)
+      assertEquals("준비물\n노트북", saved.notes)
       assertEquals("none", saved.repeatType)
     } finally {
       savedId?.let { id -> ScheduleStore(context).use { it.delete(id) } }
     }
   }
 
-  private fun visibleError(activity: QuickEntryActivity): Boolean =
-    views(activity).filterIsInstance<TextView>().any {
-      it.visibility == View.VISIBLE && it.text.toString().contains("날짜와 시간을 다시 확인")
-    }
-
   @Test fun voiceChoiceOnlyOpensTheEditorAndWaitsForAnExplicitRecordingStart() {
     val permission = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
     launch().use { scenario ->
       scenario.onActivity { activity ->
         views(activity).single { it.contentDescription == VOICE_CHOICE }.performClick()
+        assertTrue(control(activity, "음성 입력 시작").isClickable)
         assertTrue(views(activity).any { it is EditText })
         assertTrue(texts(activity).contains("음성 입력 시작을 누르면 기기 내 한국어 인식을 확인합니다."))
         assertFalse(texts(activity).any { it.contains("듣고 있습니다") || it.contains("마이크 권한을 허용") })
@@ -459,6 +412,63 @@ class QuickEntryActivityUiTest {
         assertTrue(activity.isFinishing)
       }
     }
+  }
+
+  private fun launchEditor(date: LocalDate? = null): ActivityScenario<QuickEntryActivity> {
+    val intent = Intent(context, QuickEntryActivity::class.java)
+    if (date == null) intent.putExtra("entryMode", "text")
+    else intent.putExtra(CalendarQuickEntryDate.EXTRA_DATE, date.toString())
+    return ActivityScenario.launch(intent)
+  }
+
+  private fun count() = ScheduleStore(context).use { it.all().size }
+
+  // Capture only this synthetic draft's own window. Do not capture other apps or the IME.
+  private fun recordEditor(activity: QuickEntryActivity, mode: String) {
+    val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+    val output = java.io.File(dir)
+    if (!output.isDirectory || !output.canWrite()) return
+    val view = activity.window.decorView
+    val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+    try {
+      view.draw(android.graphics.Canvas(bitmap))
+      java.io.File(output, "quick-entry-$mode.png").outputStream().use {
+        check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+      }
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
+  private fun field(activity: QuickEntryActivity, label: String) =
+    views(activity).filterIsInstance<EditText>().single { it.contentDescription == label }
+
+  private fun action(activity: QuickEntryActivity, label: String) =
+    views(activity).filterIsInstance<TextView>().single { it.isClickable && it.text.toString() == label }
+
+  private fun control(activity: QuickEntryActivity, label: String) =
+    views(activity).single { it.contentDescription == label }
+
+  private fun assertStart(activity: QuickEntryActivity, date: LocalDate, time: String) {
+    assertTrue(control(activity, "시작 날짜 $date").isClickable)
+    assertTrue(control(activity, "시작 시간 $time").isClickable)
+  }
+
+  // Drive the actual platform dialog, including its confirmation action.
+  private fun chooseTime(scenario: ActivityScenario<QuickEntryActivity>, hour: Int, minute: Int) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.waitForIdleSync()
+    scenario.onActivity {
+      check(android.os.Build.VERSION.SDK_INT >= 29)
+      val dialog = android.view.inspector.WindowInspector.getGlobalWindowViews().single { root ->
+        descendants(root).any { child -> child is android.widget.TimePicker }
+      }
+      val picker = descendants(dialog).filterIsInstance<android.widget.TimePicker>().single()
+      picker.hour = hour
+      picker.minute = minute
+      requireNotNull(dialog.findViewById<Button>(android.R.id.button1)).performClick()
+    }
+    instrumentation.waitForIdleSync()
   }
 
   private fun launch(): ActivityScenario<QuickEntryActivity> =

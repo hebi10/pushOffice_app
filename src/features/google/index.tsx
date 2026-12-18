@@ -6,7 +6,7 @@ import { AssistantButton, AssistantTextField } from '@/src/components/AssistantU
 import { AppDialog } from '@/src/components/ui/AppDialog';
 import { SettingsActionRow, SettingsGroup, SettingsNote, SettingsToggleRow } from '@/src/components/settings/SettingsUI';
 import { useTheme } from '@/src/contexts/ThemeContext';
-import { uiSpacing, uiTypography } from '@/src/lib/designTokens';
+import { uiRadii, uiSizes, uiSpacing, uiTypography } from '@/src/lib/designTokens';
 import { dayjs } from '@/src/lib/time';
 import type { ScheduleDoc } from '@/src/types';
 import { useSchedules } from '../schedules';
@@ -16,15 +16,23 @@ import { connect, disconnect, login, send, stopWriting, sync, useGoogleState } f
 
 export { isGoogleEvent, useGoogleCalendar } from './session';
 
-export function GoogleEventRow({schedule}:{schedule:ScheduleDoc}) {
+export function GoogleEventRow({schedule, continuing}:{schedule:ScheduleDoc; continuing?:boolean}) {
   const { colors,isDark }=useTheme();
-  const start=dayjs(schedule.startAt.toDate()),end=dayjs(schedule.endAt?.toDate());
-  const time=schedule.isAllDay?'종일':start.format('HH:mm')+' – '+end.format(start.isSame(end,'day')?'HH:mm':'M월 D일 HH:mm');
-  return <View style={[styles.row,{backgroundColor:colors.surface}]}>
-    <Text style={[uiTypography.body,{color:colors.text}]}>{time}</Text>
-    <View style={styles.grow}>
-      <Text style={[uiTypography.sectionTitle,{color:colors.text}]}>{schedule.title}</Text>
-      <Text style={[uiTypography.caption,{color:isDark?'#9DC1FF':'#184BA3'}]}>Google 캘린더 · 읽기 전용</Text>
+  const start=dayjs(schedule.startAt.toDate());
+  const end=schedule.endAt && !schedule.isAllDay ? dayjs(schedule.endAt.toDate()) : null;
+  const time=schedule.isAllDay?'종일':continuing?'진행 중':start.format('HH:mm');
+  return <View accessible style={[styles.calendarRow,{backgroundColor:colors.surface,borderColor:colors.surfaceBorder}]}>
+    <View style={styles.calendarTime}>
+      <Text style={[uiTypography.body,{color:colors.text,fontWeight:'700',fontVariant:['tabular-nums']}]}>{time}</Text>
+      {end && <Text style={[uiTypography.caption,{color:colors.textSecondary,fontVariant:['tabular-nums']}]}>
+        ~ {end.format(start.isSame(end,'day')?'HH:mm':'M/D HH:mm')}
+      </Text>}
+    </View>
+    <View style={styles.calendarDetails}>
+      <Text style={[uiTypography.body,{color:colors.text,fontSize:16,fontWeight:'600'}]}>{schedule.title}</Text>
+      <Text style={[styles.calendarBadge,{color:isDark?'#9DC1FF':'#184BA3',backgroundColor:isDark?'#1F3047':'#EDF4FF'}]}>
+        Google 캘린더 · 읽기 전용
+      </Text>
     </View>
   </View>;
 }
@@ -195,6 +203,12 @@ export function GoogleAccountPanel() {
 }
 
 const styles=StyleSheet.create({
+  calendarRow:{flexDirection:'row',alignItems:'center',gap:uiSpacing.xs,padding:uiSpacing.sm,
+    borderRadius:uiRadii.field,borderWidth:uiSizes.borderWidth,minHeight:68},
+  calendarTime:{minWidth:62,maxWidth:'38%',gap:uiSpacing.xxs},
+  calendarDetails:{flex:1,minWidth:0,gap:uiSpacing.xxs},
+  calendarBadge:{...uiTypography.caption,alignSelf:'flex-start',maxWidth:'100%',borderRadius:uiRadii.field,
+    paddingHorizontal:uiSpacing.xs,paddingVertical:uiSpacing.xxs},
   sheet:{flex:1},
   content:{padding:uiSpacing.md,gap:uiSpacing.md},
   row:{flexDirection:'row',flexWrap:'wrap',gap:uiSpacing.sm,alignItems:'center',paddingVertical:uiSpacing.sm,paddingHorizontal:uiSpacing.xs,minHeight:48},

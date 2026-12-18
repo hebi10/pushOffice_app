@@ -74,13 +74,17 @@ test('both native JSON serialization and new schedule detail UI preserve the fie
   const store = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ScheduleStore.kt');
   const detail = read('app/schedule/[id].tsx');
   const quick = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt');
+  const form = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryForm.kt');
   const codec = read('src/features/schedules/scheduleCodec.ts');
   for (const key of ['location', 'meetingUrl', 'notes']) {
     assert.match(native, new RegExp('"' + key + '" to ' + key));
     assert.match(store, new RegExp('put\\("' + key + '"'));
     assert.match(codec, new RegExp(key + ': s\\.' + key));
     assert.ok(detail.includes('set' + key[0].toUpperCase() + key.slice(1)), key);
-    assert.ok(quick.includes(key + '='));
+    const field = key === 'meetingUrl' ? 'meeting' : key;
+    assert.ok(form.includes('state.' + field + ' = it'), field);
+    assert.ok(quick.includes('ScheduleExtras.' + key + '(entry.' + field + ')'), key);
+    assert.ok(quick.includes(key + ' = ' + key), key);
   }
   assert.match(store, /"push_office_local\.db", null, 8/);
   assert.match(store, /ALTER TABLE schedules ADD COLUMN originId TEXT/);
@@ -90,7 +94,8 @@ test('both native JSON serialization and new schedule detail UI preserve the fie
   assert.match(store, /ALTER TABLE schedules ADD COLUMN meetingUrl TEXT/);
   assert.match(store, /ALTER TABLE schedules ADD COLUMN notes TEXT/);
   assert.match(detail, /저장된 회의 링크 열기/);
-  assert.match(quick, /장소·링크·메모 입력/);
+  assert.match(form, /장소 · 회의 링크 · 메모 추가/);
+  assert.match(form, /state\.expanded \|\| listOf\(state\.location, state\.meeting, state\.notes\)\.any/);
 });
 
 test('private notes and meeting links never appear in widget or lockscreen briefing text', () => {

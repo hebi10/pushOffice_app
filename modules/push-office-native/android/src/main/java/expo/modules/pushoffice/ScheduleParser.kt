@@ -11,7 +11,15 @@ object ScheduleParser {
   private val shift = Regex("""(.+?)\s*(?:(한|\d{1,2})\s*시간(?:\s*(반|\d{1,2}\s*분))?|(\d{1,3})\s*분)\s*(늦춰|늦추|뒤로|당겨|앞으로)(?:\s*(?:줘|주세요|줘요|해 줘))?\s*[.!]?$""")
 
   /** Only a missing date may inherit the calendar selection; explicit user dates always win. */
-  fun parse(text: String, now: ZonedDateTime, calendarDate: LocalDate?): ParsedSchedule {
+  fun parse(text: String, now: ZonedDateTime, calendarDate: LocalDate?): ParsedSchedule =
+    parse(text, now, calendarDate, null)
+
+  internal data class Terms(val date: LocalDate?, val time: MatchResult?, val repeat: String, val title: String)
+
+  // The editor can show a date before the user has supplied a time. Deliver only
+  // single-event tokens; notifications and AI still require a complete strict result.
+  internal fun parse(text: String, now: ZonedDateTime, calendarDate: LocalDate?,
+                     onTerms: ((Terms) -> Unit)?): ParsedSchedule {
     val source = text.trim()
     if (source.isBlank() || source.length > 4096) return ParsedSchedule(error="일정 문장을 확인해 주세요.")
     val shiftMatch = shift.matchEntire(source)
@@ -60,9 +68,12 @@ object ScheduleParser {
       val titlePart = ScheduleLanguage.stripTokens(source, listOfNotNull(dateToken, time, repeatToken))
       if (ScheduleLanguage.hasDate(titlePart))
         return ParsedSchedule(error="날짜 표현이 명확하지 않습니다. 날짜를 직접 확인해 주세요.")
-      if (time == null) return ParsedSchedule(error="시간을 입력하거나 아래에서 직접 지정해 주세요.")
-      if (Regex("""\d+\s*(?:시(?!간)|분(?!기)|시간)|\d+:\d+""").containsMatchIn(titlePart))
+      if (time != null && Regex("""\d+\s*(?:시(?!간)|분(?!기)|시간)|\d+:\d+""").containsMatchIn(titlePart))
         return ParsedSchedule(error="시간 표현을 직접 확인해 주세요.")
+      val title = titlePart.replace(Regex("""^(?:에|에는)\s+"""), "")
+        .replace(Regex("""\s*(?:일정\s*)?(?:등록|추가|예약)\s*해\s*(?:줘|주세요|줘요)[.!]?$"""), "").trim()
+      onTerms?.invoke(Terms(date, time, repeat, title))
+      if (time == null) return ParsedSchedule(error="시간을 입력하거나 아래에서 직접 지정해 주세요.")
       if (date == null && repeat == "daily") date = calendarDate ?: now.toLocalDate()
       if(date == null) date = calendarDate
       if(date == null) return ParsedSchedule(error="날짜를 입력하거나 아래에서 직접 지정해 주세요.")
@@ -78,8 +89,6 @@ object ScheduleParser {
         nextDate = if (repeat == "daily") nextDate.plusDays(1) else nextDate.plusWeeks(1)
         start = ScheduleLanguage.strictStart(nextDate, clock, now.zone)
       }
-      val title = titlePart.replace(Regex("""^(?:에|에는)\s+"""), "")
-        .replace(Regex("""\s*(?:일정\s*)?(?:등록|추가|예약)\s*해\s*(?:줘|주세요|줘요)[.!]?$"""), "").trim()
       require(title.isNotBlank()) { "일정 제목을 입력해 주세요." }
       require(start.toInstant().isAfter(now.toInstant())) { "미래 날짜와 시간을 지정해 주세요." }
       return ParsedSchedule(title,start,repeat)

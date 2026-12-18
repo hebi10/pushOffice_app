@@ -11,11 +11,13 @@ test('A stale model link goes to settings without requesting a model', () => {
 });
 
 test('Voice entry keeps explicit microphone controls without inference', () => {
-  const code = readFileSync(new URL('../modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt', import.meta.url), 'utf8');
-  assert.ok(code.includes("음성 입력 시작"), "음성 입력 시작");
-  assert.ok(code.includes("음성 입력 중지"), "음성 입력 중지");
-  assert.ok(!code.includes("AiModelRunner"), "!AiModelRunner");
-  assert.ok(!code.includes("NanoClient"), "!NanoClient");
+  const dir = '../modules/push-office-native/android/src/main/java/expo/modules/pushoffice/';
+  const activity = readFileSync(new URL(dir + 'QuickEntryActivity.kt', import.meta.url), 'utf8');
+  const form = readFileSync(new URL(dir + 'QuickEntryForm.kt', import.meta.url), 'utf8');
+  assert.match(form, /icon\(android\.R\.drawable\.ic_btn_speak_now, "음성 입력 시작", onVoice\)/);
+  assert.match(form, /mic\.contentDescription = if \(active\) "음성 입력 중지" else "음성 입력 시작"/);
+  assert.match(activity, /if \(recognizer == null\) beginSpeech\(\) else \{ stopSpeech\(\)/);
+  assert.doesNotMatch(activity + form, /AiModelRunner|NanoClient/);
 });
 
 test('AI status is not queried from settings', () => {

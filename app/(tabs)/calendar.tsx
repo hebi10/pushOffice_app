@@ -1,13 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { Calendar, LocaleConfig } from 'react-native-calendars';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { GoogleEventRow, isGoogleEvent, useGoogleCalendar } from '@/src/features/google';
 import { Inbox } from '@/src/features/inbox/native';
-import { AssistantButton, AssistantCard, assistantStyles as s } from '@/src/components/AssistantUI';
+import { AssistantButton, assistantStyles as s } from '@/src/components/AssistantUI';
 import { EmptyState } from '@/src/components/EmptyState';
-import { ScreenIntro } from '@/src/components/ui/ScreenIntro';
 import { ScheduleItem } from '@/src/components/ScheduleItem';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { useAdaptiveLayout } from '@/src/lib/useAdaptiveLayout';
@@ -31,6 +30,7 @@ LocaleConfig.locales.ko = {
 LocaleConfig.defaultLocale = 'ko';
 
 type DayMark = {
+  accessibilityLabel?: string;
   selected?: boolean;
   selectedColor?: string;
   selectedTextColor?: string;
@@ -40,18 +40,19 @@ type DayMark = {
 export default function CalendarScreen() {
   const { colors, isDark } = useTheme();
   const layout = useAdaptiveLayout();
+  const navigation = useNavigation();
+  const { fontScale, height, width } = useWindowDimensions();
   const now = useClock();
   const [selected, setSelected] = useState(() => dayjs(now).format('YYYY-MM-DD'));
   const [month, setMonth] = useState(() => ({ year: dayjs(now).year(), month: dayjs(now).month() + 1 }));
   const [mode, setMode] = useState<'month' | 'week'>('month');
-  const [calendarRevision, setCalendarRevision] = useState(0);
   const [weekRowWidth, setWeekRowWidth] = useState(4 * uiSizes.touchMinHeight + 3 * uiSpacing.xxs);
   const calendarScrollRef = useRef<ScrollView>(null);
   const agendaTop = useRef(0);
   const panelsTop = useRef(0);
   const scrollToSelectedAgenda = () => {
     calendarScrollRef.current?.scrollTo({
-      y: Math.max(0, panelsTop.current + agendaTop.current - uiSizes.touchMinHeight * 2 - uiSpacing.sm),
+      y: Math.max(0, panelsTop.current + agendaTop.current - uiSpacing.sm),
       animated: false,
     });
   };
@@ -59,6 +60,30 @@ export default function CalendarScreen() {
   const weekSchedules = useWeekSchedules(selected, mode === 'week');
   const schedules = mode === 'month' ? monthSchedules : weekSchedules;
   const google = useGoogleCalendar(selected);
+  const googleColor = isDark ? '#94BBFF' : '#235ABA';
+
+  // Use the tab navigator's inset-aware header, as on Home and Apps.
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={google.connected ? 'Google 연동됨, 연결 관리' : 'Google 연결'}
+            onPress={() => router.navigate('/(tabs)/my')}
+            style={styles.navButton}>
+            <Ionicons name="logo-google" size={20} color={google.connected ? googleColor : colors.textSecondary} />
+            {google.connected && <Ionicons name="checkmark-circle" size={13} color={googleColor} />}
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="전체 일정 검색" style={styles.navButton}
+            onPress={() => router.push('/schedule-search')}>
+            <Ionicons name="search-outline" size={23} color={colors.text} />
+          </TouchableOpacity>
+        </View>
+      ),
+    });
+  }, [navigation, colors, google.connected, googleColor]);
+
   const {date} = useLocalSearchParams<{ date?: string }>();
   const [sources, setSources] = useState<Record<string,string>>({});
   useFocusEffect(useCallback(() => {
@@ -79,15 +104,27 @@ export default function CalendarScreen() {
   useEffect(() => {
     if (date && /^\d{4}-\d\d-\d\d$/.test(date) && dayjs(date).format('YYYY-MM-DD') === date) {
       selectDay(date);
-      setCalendarRevision(value => value + 1);
+      calendarScrollRef.current?.scrollTo({y: 0, animated: false});
       router.setParams({ date: undefined });
     }
   }, [date]);
   const goToday = () => {
     selectDay(dayjs(now).format('YYYY-MM-DD'));
-    setCalendarRevision(value => value + 1);
+    calendarScrollRef.current?.scrollTo({y: 0, animated: false});
   };
   const monthStart = dayjs(new Date(month.year, month.month - 1, 1)).format('YYYY-MM-DD');
+  const moveMonth = (step: number) => {
+    const next = dayjs(monthStart).add(step, 'month');
+    selectDay(retainSelectedDayInMonth(selected, next.year(), next.month() + 1));
+  };
+  const period = mode === 'month'
+    ? dayjs(monthStart).format('YYYY년 M월')
+    : dayjs(weekDays[0]).format('M.D') + ' – ' + dayjs(weekDays[6]).format('M.D');
+
+  // The library's day and weekday Text elements disable system font scaling.
+  const gridScale = Math.min(1.3, Math.max(1, fontScale));
+  const cellWidth = Math.floor((width - 2 * uiSizes.screenGutter - 12) / 7);
+  const daySize = Math.max(28, Math.min(cellWidth, Math.max(height < 720 ? 32 : 36, Math.round(30 * gridScale))));
   const calendarTheme = useMemo(() => ({
     calendarBackground: colors.surface,
     dayTextColor: colors.text,
@@ -97,19 +134,26 @@ export default function CalendarScreen() {
     textDisabledColor: colors.textTertiary,
     textSectionTitleColor: colors.textSecondary,
     selectedDayTextColor: colors.onPrimary,
-    textDayFontSize: 15,
+    textDayFontSize: Math.round(15 * gridScale),
     textMonthFontSize: 16,
     textMonthFontWeight: '700' as const,
-    textDayHeaderFontSize: 12,
+    textDayHeaderFontSize: Math.round(12 * gridScale),
+    'stylesheet.day.basic': {
+      base: { width: daySize, height: daySize, alignItems: 'center' as const },
+      selected: { borderRadius: daySize / 2 },
+      today: { borderRadius: daySize / 2, backgroundColor: colors.inputBackground },
+    },
     'stylesheet.calendar.main': {
       week: { marginTop: 1, marginBottom: 1, flexDirection: 'row' as const, justifyContent: 'space-around' as const },
     },
     'stylesheet.calendar.header': {
+      // Keep the built-in weekday labels and swipe navigation, hide only the duplicate month row.
+      header: { display: 'none' },
       week: { marginTop: 2, marginBottom: 0, flexDirection: 'row' as const, justifyContent: 'space-around' as const },
       dayTextAtIndex0: { color: colors.danger },
-      dayTextAtIndex6: { color: colors.primary },
+      dayTextAtIndex6: { color: colors.brandAccent },
     },
-  }), [colors]);
+  }), [colors, daySize, gridScale]);
 
   const dates = useMemo(() => {
     const visible = mode === 'week' ? weekDays : Array.from({length: dayjs(monthStart).daysInMonth()},
@@ -131,10 +175,12 @@ export default function CalendarScreen() {
     for (const [date, rows] of dates) {
       const kinds = new Set(rows.map(row =>
         isGoogleEvent(row) || google.linkedIds.has(row.id ?? '') ? 'google' : 'local'));
+      const status = schedules.isError ? '조회 오류' : schedules.isLoading ? '확인 중' : rows.length + '건';
       result[date] = {
+        accessibilityLabel: (date === selected ? '선택됨, ' : '') + '일정 ' + status,
         dots: Array.from(kinds, key => ({
           key,
-          color: key === 'google' ? (isDark ? '#94BBFF' : '#235ABA') : colors.primary,
+          color: key === 'google' ? googleColor : colors.primary,
           selectedDotColor: key === 'google' ? '#649BFF' : colors.onPrimary,
         })),
       };
@@ -146,12 +192,9 @@ export default function CalendarScreen() {
       selectedTextColor: colors.onPrimary,
     };
     return result;
-  }, [dates, selected, colors.primary, google.linkedIds, colors.onPrimary, isDark]);
+  }, [dates, selected, colors.primary, google.linkedIds, colors.onPrimary, googleColor, schedules.isError, schedules.isLoading]);
 
   const items = (dates.get(selected) ?? []).slice().sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis());
-  const first = items[0];
-  const firstTime = first && (dayjs(first.startAt.toDate()).format('YYYY-MM-DD') === selected
-    ? first.isAllDay ? '종일' : dayjs(first.startAt.toDate()).format('HH:mm') : '진행 중');
   const selectedLabel = dayjs(selected).format('M월 D일 dddd');
   const summary = schedules.isError
     ? '조회 오류'
@@ -164,41 +207,41 @@ export default function CalendarScreen() {
       contentContainerStyle={[s.content,{maxWidth:layout.contentMaxWidth}]}
       refreshControl={<RefreshControl refreshing={schedules.isRefetching} onRefresh={() => { void schedules.refetch(); google.refresh(); }} />}
     >
-      <View style={styles.calendarActions}>
-        <View style={styles.searchAction}><ScreenIntro title="달력" compact /></View>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={google.connected ? 'Google 연동됨, 연결 관리' : 'Google 연결'}
-          onPress={() => router.navigate('/(tabs)/my')} style={styles.googleAction}>
-          <View style={[styles.connectionBadge, {backgroundColor:google.connected ? (isDark ? '#1F3047' : '#EDF4FF') : colors.inputBackground}]}>
-            <Ionicons name={google.connected ? 'checkmark-circle' : 'link-outline'} size={16}
-              color={google.connected ? (isDark ? '#94BBFF' : '#235ABA') : colors.textSecondary} />
-            <Text style={[s.subtitle,{flexShrink:1,fontWeight:'600',color:google.connected ? (isDark ? '#94BBFF' : '#235ABA') : colors.textSecondary}]}>
-              {google.connected ? 'Google 연동됨' : 'Google 연결'}
-            </Text>
-          </View>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="전체 일정 검색" style={styles.weekNav} onPress={() => router.push('/schedule-search')}>
-          <Ionicons name="search-outline" size={23} color={colors.text} />
-        </TouchableOpacity>
-      </View>
       {google.message ? <Text style={{color:colors.textSecondary}}>{google.message}</Text> : null}
-      <View style={[styles.calendarActions, layout.narrow && styles.selectionStack]}>
-        <View accessibilityRole="radiogroup" style={[styles.modeRow,{backgroundColor:colors.inputBackground}]}>
-          {(['month', 'week'] as const).map(value => (
-            <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value }}
-              accessibilityLabel={value === 'month' ? '월간 일정' : '주간 일정'}
-              onPress={() => { setMode(value); setCalendarRevision(n => n+1); }}
-              style={[styles.modeChoice,{backgroundColor: mode === value ? colors.surface : colors.inputBackground}]}>
-              <Text style={[s.body,{color:mode===value?colors.text:colors.textSecondary,fontWeight:mode===value?'700':'500'}]}>{value==='month'?'월간':'주간'}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-        <AssistantButton label="오늘" icon="today-outline" secondary onPress={goToday} />
-      </View>
       <View style={[styles.calendarPanels, layout.twoPane && styles.calendarPanelsWide]}
         onLayout={event => { panelsTop.current = event.nativeEvent.layout.y; }}>
       <View style={[styles.calendarSurface, layout.twoPane && styles.calendarPane, { backgroundColor: colors.surface, borderColor: colors.surfaceBorder }]}>
+        <View style={styles.toolbar}>
+          <View style={styles.periodRow}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={mode === 'month' ? '이전 달' : '이전 주'}
+              onPress={() => mode === 'month' ? moveMonth(-1) : selectDay(shiftCivilDate(selected,-7))} style={styles.navButton}>
+              <Ionicons name="chevron-back" size={20} color={colors.textSecondary} />
+            </TouchableOpacity>
+            <Text accessibilityRole="header" style={[styles.periodLabel, {color: colors.text}]}>{period}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={mode === 'month' ? '다음 달' : '다음 주'}
+              onPress={() => mode === 'month' ? moveMonth(1) : selectDay(shiftCivilDate(selected,7))} style={styles.navButton}>
+              <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.viewControls}>
+            <View accessibilityRole="radiogroup" style={[styles.modeRow, {backgroundColor: colors.inputBackground}]}>
+              {(['month', 'week'] as const).map(value => (
+                <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked: mode === value}}
+                  accessibilityLabel={value === 'month' ? '월간 일정' : '주간 일정'}
+                  onPress={() => setMode(value)} style={styles.navButton}>
+                  <Text style={[styles.controlText, mode === value
+                    ? {backgroundColor: colors.surface, color: colors.text, fontWeight: '700'}
+                    : {color: colors.textSecondary}]}>{value === 'month' ? '월간' : '주간'}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="오늘" onPress={goToday} style={styles.navButton}>
+              <Text style={[styles.controlText, {color: colors.text, borderColor: colors.surfaceBorder, borderWidth: uiSizes.borderWidth}]}>오늘</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
         {mode === 'month' ? <Calendar
-          key={(isDark ? 'dark' : 'light') + calendarRevision}
+          key={[isDark, monthStart, daySize, gridScale].join('-')}
           current={monthStart}
           enableSwipeMonths
           markingType="multi-dot"
@@ -212,17 +255,6 @@ export default function CalendarScreen() {
           theme={calendarTheme}
         /> : (
           <View style={styles.weekPanel}>
-            <View style={styles.weekHeader}>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="이전 주" onPress={() => selectDay(shiftCivilDate(selected,-7))} style={styles.weekNav}>
-                <Ionicons name="chevron-back" size={22} color={colors.primary}/>
-              </TouchableOpacity>
-              <Text style={[s.body,{color:colors.text,flex:1,textAlign:'center',fontWeight:'700'}]}>
-                {dayjs(weekDays[0]).format('M월 D일')} – {dayjs(weekDays[6]).format('M월 D일')}
-              </Text>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="다음 주" onPress={() => selectDay(shiftCivilDate(selected,7))} style={styles.weekNav}>
-                <Ionicons name="chevron-forward" size={22} color={colors.primary}/>
-              </TouchableOpacity>
-            </View>
             <View style={styles.weekDays} onLayout={event => setWeekRowWidth(event.nativeEvent.layout.width)}>
               {weekRows.map(row => (
                 <View key={row[0]} style={styles.weekDayRow}>
@@ -242,55 +274,44 @@ export default function CalendarScreen() {
             </View>
           </View>
         )}
-        {mode === 'month' && !schedules.isError && (schedules.data?.length ?? 0) + google.events.length > 0 ? (
-          <Text
-            accessibilityLabel="날짜 아래 점은 일정 출처를 표시합니다. 날짜를 선택해 일정을 확인하세요."
-            numberOfLines={1}
-            style={[styles.markHint, { color: colors.textSecondary }]}
-          >
-            기기 일정은 기본색, Google 일정은 파란색 점으로 표시합니다
-          </Text>
-        ) : null}
-        {layout.narrow && first && !schedules.isError && !schedules.isLoading ? (
-          <Text numberOfLines={1} style={[s.caption,{color:colors.text,paddingHorizontal:uiSpacing.sm,paddingVertical:uiSpacing.xxs}]}>
-            {firstTime + ' · ' + first.title}
-          </Text>
-        ) : null}
-        <View style={[styles.selectionPanel, { backgroundColor: colors.inputBackground }, layout.narrow && styles.selectionStack]}>
-          <View
-            style={styles.selectionSummary}
-            accessible
-            accessibilityRole="summary"
-            accessibilityLabel={selectedLabel + ', 일정 ' + summary}
-          >
-            <Ionicons name="calendar-clear-outline" size={20} color={colors.textSecondary} />
-            <Text style={[styles.selectionTitle, { color: colors.text }]} numberOfLines={1}>{selectedLabel}</Text>
-            <View style={styles.countBadge}>
-              <Text style={[styles.countText, { color: colors.textSecondary }]}>일정 {summary}</Text>
+        {mode === 'month' && !schedules.isError && (
+          <View accessible accessibilityLabel="날짜 아래 점은 일정 출처를 표시합니다. 기기 일정과 파란색 Google 일정입니다. 날짜를 선택해 일정을 확인하세요."
+            style={styles.legend}>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, {backgroundColor: colors.primary}]} />
+              <Text style={[s.caption, {color: colors.textSecondary}]}>기기 일정</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, {backgroundColor: googleColor}]} />
+              <Text style={[s.caption, {color: colors.textSecondary}]}>Google 일정</Text>
             </View>
           </View>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={`선택 날짜 일정 목록으로 이동: ${selectedLabel}`}
-            accessibilityHint="현재 선택한 날짜의 일정 목록이 보이도록 스크롤합니다."
-            onPress={scrollToSelectedAgenda}
-            style={styles.agendaJumpAction}
-          >
-            <Text style={[styles.jumpText, { color: colors.primary }]}>목록</Text>
-            <Ionicons name="chevron-down" size={16} color={colors.primary} />
-          </TouchableOpacity>
-        </View>
+        )}
       </View>
       <View
         style={[styles.agendaSection, layout.twoPane && styles.calendarPane]}
         onLayout={event => { agendaTop.current = event.nativeEvent.layout.y; }}
       >
-      <AssistantButton
-        label="빠른 일정 입력"
-        icon="add-circle-outline"
-        onPress={() => PushOfficeNative.openQuickEntryForDate(selected).catch(e => showError(e, '입력 창을 열 수 없습니다.'))}
-      />
-      <AssistantCard title="해당 날짜의 일정" icon="list-outline" flat>
+        <View style={styles.selectionPanel}>
+          <View style={styles.selectionSummary} accessible accessibilityRole="summary"
+            accessibilityLabel={selectedLabel + ', 일정 ' + summary}>
+            <Text style={[styles.selectionTitle, {color: colors.text}]}>{selectedLabel}</Text>
+            <Text style={[styles.countText, {color: colors.textSecondary}]}>일정 {summary}</Text>
+          </View>
+          <TouchableOpacity accessibilityRole="button"
+            accessibilityLabel={`선택 날짜 일정 목록으로 이동: ${selectedLabel}`}
+            accessibilityHint="현재 선택한 날짜의 일정 목록이 보이도록 스크롤합니다."
+            onPress={scrollToSelectedAgenda} style={styles.navButton}>
+            <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="일정 추가"
+            accessibilityHint={selectedLabel + '에 일정을 추가합니다.'}
+            style={[styles.addButton, {backgroundColor: colors.primary}]}
+            onPress={() => PushOfficeNative.openQuickEntryForDate(selected).catch(e => showError(e, '입력 창을 열 수 없습니다.'))}>
+            <Ionicons name="add" size={19} color={colors.onPrimary} />
+            <Text style={[styles.addText, {color: colors.onPrimary}]}>일정 추가</Text>
+          </TouchableOpacity>
+        </View>
         {schedules.isLoading ? (
           <Text style={[s.body, { color: colors.textSecondary }]}>일정 목록을 불러오는 중입니다.</Text>
         ) : schedules.isError ? (
@@ -300,24 +321,21 @@ export default function CalendarScreen() {
           </View>
         ) : items.length ? (
           items.map(item => isGoogleEvent(item) ? (
-            <GoogleEventRow key={'google-' + item.id + '-' + item.startAt.toMillis()} schedule={item} />
+            <GoogleEventRow key={'google-' + item.id + '-' + item.startAt.toMillis()} schedule={item}
+              continuing={dayjs(item.startAt.toDate()).format('YYYY-MM-DD') < selected} />
           ) : (
-            <View key={item.id + '-' + item.startAt.toMillis()}>
-            <Text style={[s.caption, { color: colors.textSecondary }]}>
-              {google.linkedIds.has(item.id ?? '') ? 'Google에 저장' : '기기 저장'}
-              {sources[item.id ?? ''] ? ' · ' + sources[item.id ?? ''] + '에서 정리' : ''}
-            </Text>
             <ScheduleItem
+              key={item.id + '-' + item.startAt.toMillis()}
               schedule={item}
               continuing={dayjs(item.startAt.toDate()).format('YYYY-MM-DD') < selected}
               variant="calendar"
+              calendarSource={(google.linkedIds.has(item.id ?? '') ? 'Google에 저장' : '기기 저장')
+                + (sources[item.id ?? ''] ? ' · ' + sources[item.id ?? ''] + '에서 정리' : '')}
             />
-            </View>
           ))
         ) : (
           <EmptyState message="선택한 날짜에 일정이 없습니다." />
         )}
-      </AssistantCard>
       </View>
       </View>
     </ScrollView>
@@ -325,69 +343,45 @@ export default function CalendarScreen() {
 }
 
 const styles = StyleSheet.create({
-  calendarPanels: { gap:uiSpacing.sm },
+  calendarPanels: { gap:uiSpacing.xs },
   calendarPanelsWide: { flexDirection:'row', alignItems:'flex-start' },
   calendarPane: { flex:1,minWidth:0 },
-  calendarActions: { flexDirection: 'row', alignItems: 'center', gap: uiSpacing.xs },
-  searchAction: { flex: 1, minWidth: 0 },
-  googleAction: { minHeight:uiSizes.touchMinHeight, maxWidth:'54%', justifyContent:'center' },
-  connectionBadge: { flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:12,paddingVertical:6,borderRadius:24 },
-  modeRow: { flexGrow:1,flexBasis:160,flexDirection:'row',padding:4,borderRadius:uiRadii.card },
-  modeChoice: { flex:1, minHeight: uiSizes.touchMinHeight, justifyContent:'center', alignItems:'center', borderRadius:uiRadii.field, padding:uiSpacing.xs },
-  weekPanel: { padding: uiSpacing.xs, gap: uiSpacing.xxs },
-  weekHeader: { flexDirection:'row',alignItems:'center',gap:uiSpacing.xxs },
-  weekNav: { minWidth:uiSizes.touchMinHeight,minHeight:uiSizes.touchMinHeight,alignItems:'center',justifyContent:'center' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', marginRight: uiSpacing.xxs },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', paddingVertical: uiSpacing.xxs },
+  periodRow: { flexDirection: 'row', flexGrow: 1, alignItems: 'center', justifyContent: 'space-between' },
+  periodLabel: { ...uiTypography.body, fontSize: 14, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
+  navButton: {
+    minWidth: uiSizes.touchMinHeight,
+    minHeight: uiSizes.touchMinHeight,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+  },
+  viewControls: { flexDirection: 'row', flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: uiSpacing.xxs },
+  modeRow: { flexDirection: 'row', borderRadius: uiRadii.button },
+  controlText: { ...uiTypography.button, fontSize: 14, fontWeight: '500', paddingVertical: uiSpacing.xs,
+    paddingHorizontal: uiSpacing.xs, minWidth: 42, borderRadius: uiRadii.field, textAlign: 'center' },
+  weekPanel: { padding: uiSpacing.xs },
   weekDays: { gap:uiSpacing.xxs },
   weekDayRow: { flexDirection:'row', gap:uiSpacing.xxs },
   weekDay: { flex:1, minWidth:uiSizes.touchMinHeight,minHeight:76,alignItems:'center',justifyContent:'center',paddingVertical:uiSpacing.xs,gap:uiSpacing.xxs,borderRadius:uiRadii.field },
   calendarSurface: {
     borderWidth: uiSizes.borderWidth,
     borderRadius: uiRadii.card,
-    overflow: 'hidden',
-    paddingTop: 0,
-    paddingBottom: 0,
   },
-  selectionStack: { flexWrap:'wrap' },
-  selectionPanel: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: uiSpacing.xxs,
-    paddingHorizontal: uiSpacing.sm,
-    paddingVertical: uiSpacing.xxs,
-  },
-  agendaSection: { gap: uiSpacing.xs },
-  markHint: {
-    ...uiTypography.caption,
-    paddingHorizontal: uiSpacing.sm,
-    paddingVertical: uiSpacing.xxs,
-  },
+  legend: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap',
+    columnGap: uiSpacing.md, paddingTop: uiSpacing.xxs, paddingBottom: uiSpacing.xs },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: uiSpacing.xxs },
+  legendDot: { width: 6, height: 6, borderRadius: 3 },
+  selectionPanel: { flexDirection: 'row', alignItems: 'center' },
   selectionSummary: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: uiSpacing.xxs,
-    minHeight: uiSizes.touchMinHeight,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
+    flex: 1, minWidth: 0, minHeight: uiSizes.touchMinHeight,
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', columnGap: uiSpacing.xs,
   },
-  selectionTitle: { ...uiTypography.body, flex: 1, minWidth: 0, fontWeight: '700' },
-  agendaJumpAction: {
-    minHeight: uiSizes.touchMinHeight,
-    minWidth: uiSizes.touchMinHeight,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: uiSpacing.xxs,
-    paddingHorizontal: uiSpacing.xxs,
+  selectionTitle: { ...uiTypography.body, fontWeight: '700', flexShrink: 1 },
+  countText: { ...uiTypography.caption, fontSize: 13, fontVariant: ['tabular-nums'] },
+  addButton: {
+    minHeight: uiSizes.touchMinHeight, paddingHorizontal: uiSpacing.sm, paddingVertical: uiSpacing.xxs,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: uiSpacing.xxs, borderRadius: uiRadii.button,
   },
-  jumpText: { ...uiTypography.caption, fontWeight: '700' },
-  countBadge: {
-    minWidth: 56,
-    minHeight: 30,
-    paddingHorizontal: uiSpacing.xs,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  countText: { ...uiTypography.body, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  addText: { ...uiTypography.button, fontSize: 14 },
+  agendaSection: { gap: uiSpacing.xs },
 });
