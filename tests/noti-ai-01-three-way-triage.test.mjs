@@ -26,7 +26,9 @@ test('NOTI-AI-01 retains real notification listener, opt-in, no background AI an
   assert.match(capture, /!InboxPolicy\.accepts\(title, body, settings\.keywords\)/);
   assert.match(capture, /!NotificationSuggestionStore\.accessGranted\(context\)/);
   assert.doesNotMatch(capture, /createEvent|insertFromInbox|ScheduleRuntime|inbox_memos/);
-  assert.match(inboxSettings, /days in setOf\(7, 14, 30\)/);
+  const retention = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/InboxRetention.kt');
+  assert.match(retention, /days in setOf\(0, 7, 14, 30, 90, 180, 365\)/);
+  assert.match(retention, /maxMB in setOf\(0, 10, 50, 100, 500\)/);
   assert.match(inboxSettings, /db\.delete\("inbox_items", "receivedAt<=\?"/);
   assert.doesNotMatch(inboxSettings, /db\.delete\("(inbox_memos|schedules)"/);
   assert.doesNotMatch(listener, /NanoClient\.parse|AiModelRunner\.parse|http(s)?:\/\/|ScheduleRuntime\.save/);

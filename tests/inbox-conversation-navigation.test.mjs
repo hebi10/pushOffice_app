@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  archiveRoot, archiveRequest, changeArchive, openArchiveGroup, archiveBack,
+} from '../src/features/inbox/ConversationNavigation.ts';
+
+const kakao = { packageName: 'com.kakao.talk', sourceApp: '카카오톡' };
+const instagram = { packageName: 'com.instagram.android', sourceApp: 'Instagram' };
+const other = { packageName: 'chat.example', sourceApp: '카카오톡' };
+const home = { ...archiveRoot(false), page: 2 };
+
+test('room view depends on the package or discovered rooms and respects the grouping preference', () => {
+  for (const [app, hasRooms, enabled, expected] of [
+    [kakao, false, true, 'rooms'],
+    [instagram, false, true, 'rooms'],
+    [other, true, true, 'rooms'],
+    [other, false, true, 'items'],
+    [kakao, true, false, 'items'],
+  ]) {
+    const screen = openArchiveGroup(home, app, hasRooms, enabled);
+    const request = archiveRequest(screen);
+    assert.equal(request.mode, expected);
+    assert.equal(request.source, app.packageName);
+    assert.equal(request.room, null);
+    assert.equal(request.page, 1);
+    assert.deepEqual(archiveBack(screen), home);
+  }
+});
+
+test('identically named rooms stay separate and unclassified items never expand to all notifications', () => {
+  const rooms = openArchiveGroup(home, kakao, true, true);
+  for (const key of ['first', 'second', null]) {
+    const room = openArchiveGroup(rooms, { ...kakao, roomKey: key, roomName: '팀' }, true, true);
+    const request = archiveRequest(room);
+    assert.equal(request.mode, 'items');
+    assert.equal(request.room, key ?? '');
+    assert.equal(room.room.name, key ? '팀' : '기타 알림');
+    assert.equal(request.source, 'com.kakao.talk');
+  }
+  const all = changeArchive(rooms, { view: 'items' });
+  assert.equal(archiveRequest(all).mode, 'items');
+  assert.equal(archiveRequest(all).room, null);
+});
+
+test('back clears room search and photo filter before restoring the previous room list and app page', () => {
+  const rooms = { ...openArchiveGroup(home, instagram, true, true), search: '팀', page: 3 };
+  assert.equal(archiveRequest(rooms).mode, 'rooms');
+  const room = openArchiveGroup(rooms, { ...instagram, roomKey: 'r', roomName: '팀' }, true, true);
+  const photos = changeArchive({ ...room, page: 4 }, { photos: true });
+  const results = changeArchive(photos, { search: '  회의  ' });
+  assert.deepEqual(archiveRequest(results), {
+    mode: 'items', source: 'com.instagram.android', room: 'r', search: '회의', photos: true, page: 1, size: 30,
+  });
+  assert.deepEqual(archiveBack(results), photos);
+  assert.deepEqual(archiveBack(photos), room);
+  assert.deepEqual(archiveBack(room), rooms);
+  assert.deepEqual(archiveBack(archiveBack(rooms)), home);
+});
+
+test('global search shows individual items while memo search remains separate', () => {
+  assert.equal(archiveRequest(home).mode, 'apps');
+  assert.equal(archiveRequest(changeArchive(home, { search: '  ' })).mode, 'apps');
+  const hits = archiveRequest(changeArchive(home, { search: '일정' }));
+  assert.equal(hits.mode, 'items');
+  assert.equal(hits.page, 1);
+  assert.equal(hits.source, null);
+  const memos = changeArchive(archiveRoot(true), { search: '회의' });
+  assert.equal(archiveRequest(memos).mode, 'memos');
+  assert.equal(archiveBack(archiveBack(memos)), undefined);
+});

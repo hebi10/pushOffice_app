@@ -34,42 +34,99 @@ internal object InboxStore {
     END""")
   }
 
+  // Count the logical UTF-8 payload and the exact JPEG length, not free pages or calendar records.
+  fun upgradeArchive(db: SQLiteDatabase) {
+    db.execSQL("ALTER TABLE inbox_items ADD COLUMN roomKey TEXT")
+    db.execSQL("ALTER TABLE inbox_items ADD COLUMN roomName TEXT")
+    db.execSQL("ALTER TABLE inbox_items ADD COLUMN hasImage INTEGER NOT NULL DEFAULT 0")
+    db.execSQL("ALTER TABLE inbox_items ADD COLUMN byteSize INTEGER NOT NULL DEFAULT 0")
+    db.execSQL("CREATE TABLE inbox_photos(id TEXT PRIMARY KEY NOT NULL, jpeg BLOB NOT NULL)")
+    db.execSQL("CREATE INDEX inbox_pending ON inbox_items(state,receivedAt)")
+    db.execSQL("CREATE INDEX inbox_package ON inbox_items(packageName,receivedAt)")
+    db.execSQL("CREATE INDEX inbox_room ON inbox_items(packageName,roomKey,receivedAt)")
+    db.execSQL("CREATE INDEX inbox_memo_time ON inbox_memos(createdAt)")
+    val fields = listOf("id","fingerprint","sourceApp","packageName","title","body","kind","suggestedTitle",
+      "suggestedDate","roomKey","roomName")
+    val bytes = fields.joinToString(" + ") { "length(CAST(coalesce($it,'') AS BLOB))" } + " + 16"
+    db.execSQL("UPDATE inbox_items SET byteSize=$bytes")
+    db.execSQL("ALTER TABLE inbox_stats ADD COLUMN usedBytes INTEGER NOT NULL DEFAULT 0")
+    db.execSQL("UPDATE inbox_stats SET usedBytes=(SELECT coalesce(sum(byteSize),0) FROM inbox_items)")
+    db.execSQL("""CREATE TRIGGER inbox_account AFTER INSERT ON inbox_items BEGIN
+      UPDATE inbox_items SET byteSize=$bytes WHERE id=NEW.id;
+      UPDATE inbox_stats SET usedBytes=usedBytes+(SELECT byteSize FROM inbox_items WHERE id=NEW.id);
+    END""")
+    db.execSQL("""CREATE TRIGGER inbox_image AFTER INSERT ON inbox_photos BEGIN
+      UPDATE inbox_items SET hasImage=1,byteSize=byteSize+length(NEW.jpeg) WHERE id=NEW.id;
+      UPDATE inbox_stats SET usedBytes=usedBytes+length(NEW.jpeg);
+    END""")
+    db.execSQL("""CREATE TRIGGER inbox_clear AFTER DELETE ON inbox_items BEGIN
+      DELETE FROM inbox_photos WHERE id=OLD.id;
+      UPDATE inbox_stats SET usedBytes=usedBytes-OLD.byteSize;
+    END""")
+  }
+
+  fun usage(db: SQLiteDatabase) = android.database.DatabaseUtils.longForQuery(db,"SELECT usedBytes FROM inbox_stats",null)
+
+  @Volatile private var storageError = false
+
   fun capture(context: Context, session: String, pkg: String, label: String, key: String,
-    title: String, body: String, receivedAt: Long, suggestion: InboxSuggestion) = ScheduleSerial.withLock {
-    ScheduleStore(context).use { store ->
-      val db = store.writableDatabase
-      val settings = InboxSettings.reconcile(context, db)
-      val now = System.currentTimeMillis()
-      if (settings.session != session || !settings.allows(pkg, receivedAt) || receivedAt > now ||
-        receivedAt <= settings.cutoff(now) || !InboxPolicy.accepts(title, body, settings.keywords)) return@withLock
-      val digest = MessageDigest.getInstance("SHA-256")
-      for (part in listOf(pkg, key, title, body)) {
-        val bytes = part.toByteArray(Charsets.UTF_8)
-        digest.update(bytes.size.toString().toByteArray())
-        digest.update(':'.code.toByte())
-        digest.update(bytes)
+    title: String, body: String, receivedAt: Long, suggestion: InboxSuggestion,
+    roomKey: String? = null, roomName: String? = null, image: ByteArray? = null, eventKey: String? = null
+  ) = ScheduleSerial.withLock {
+    try {
+      ScheduleStore(context).use { store ->
+        val db = store.writableDatabase
+        val settings = InboxSettings.reconcile(context, db)
+        val now = System.currentTimeMillis()
+        if (settings.session != session || !settings.allows(pkg, receivedAt) || receivedAt > now ||
+          receivedAt <= settings.cutoff(now) || !InboxPolicy.accepts(title, body, settings.keywords)) return@withLock
+        val digest = MessageDigest.getInstance("SHA-256")
+        val room = roomKey?.takeIf { settings.conversations && it.isNotBlank() }
+        val photo = image?.takeIf { settings.images && it.size in 1..524288 }
+        val fields = mutableListOf(pkg,key,title,body)
+        room?.let { fields.add(it) }
+        eventKey?.let { fields.add(it) }
+        for (part in fields) {
+          val bytes = part.toByteArray(Charsets.UTF_8)
+          digest.update(bytes.size.toString().toByteArray())
+          digest.update(':'.code.toByte())
+          digest.update(bytes)
+        }
+        if (photo != null && eventKey == null) digest.update(photo)
+        val id = UUID.randomUUID().toString()
+        val values = ContentValues().apply {
+          put("id", id)
+          put("roomKey",room)
+          put("roomName",roomName?.takeIf { room != null }?.take(120))
+          put("fingerprint", java.util.Base64.getEncoder().encodeToString(digest.digest()))
+          put("sourceApp", label.ifBlank { pkg }.take(60))
+          put("packageName", pkg)
+          put("title", title)
+          put("body", body)
+          put("receivedAt", receivedAt)
+          put("kind", suggestion.kind)
+          put("suggestedTitle", suggestion.title)
+          put("suggestedDate", suggestion.date)
+          put("startAt", suggestion.startAt)
+        }
+        if (!NotificationSuggestionStore.accessGranted(context)) {
+          InboxSettings.reconcile(context, db)
+          return@withLock
+        }
+        val inserted = db.atomic {
+          if (db.insertWithOnConflict("inbox_items",null,values,SQLiteDatabase.CONFLICT_IGNORE) < 0) return@atomic false
+          if (photo != null) db.execSQL("INSERT INTO inbox_photos(id,jpeg) VALUES (?,?)",arrayOf<Any>(id, photo))
+          InboxSettings.reconcile(context, db)
+          true
+        }
+        if (inserted) {
+          storageError = false
+          notifyChanged()
+        }
       }
-      val values = ContentValues().apply {
-        put("id", UUID.randomUUID().toString())
-        put("fingerprint", java.util.Base64.getEncoder().encodeToString(digest.digest()))
-        put("sourceApp", label.ifBlank { pkg }.take(60))
-        put("packageName", pkg)
-        put("title", title)
-        put("body", body)
-        put("receivedAt", receivedAt)
-        put("kind", suggestion.kind)
-        put("suggestedTitle", suggestion.title)
-        put("suggestedDate", suggestion.date)
-        put("startAt", suggestion.startAt)
-      }
-      if (!NotificationSuggestionStore.accessGranted(context)) {
-        InboxSettings.reconcile(context, db)
-        return@withLock
-      }
-      if (db.insertWithOnConflict("inbox_items", null, values, SQLiteDatabase.CONFLICT_IGNORE) >= 0) {
-        InboxSettings.scheduleCleanup(context, db, settings.days)
-        notifyChanged()
-      }
+    } catch (_: android.database.sqlite.SQLiteFullException) {
+      storageError = true
+      notifyChanged()
     }
   }
 
@@ -85,20 +142,48 @@ internal object InboxStore {
     buildList { while (cursor.moveToNext()) add(cursor.row()) }
   }
 
-  fun snapshot(context: Context) = ScheduleSerial.withLock {
+  fun snapshot(context: Context, query: Map<String, Any?> = emptyMap()) = ScheduleSerial.withLock {
     ScheduleStore(context).use { store ->
       val db = store.writableDatabase
       val settings = InboxSettings.reconcile(context, db)
-      val memos = db.rows("SELECT * FROM inbox_memos ORDER BY createdAt DESC")
-      val sources = db.rawQuery("SELECT scheduleId,sourceApp FROM inbox_sources", null).use { rows ->
-        buildMap { while (rows.moveToNext()) put(rows.getString(0), rows.getString(1)) }
+      val granted = NotificationSuggestionStore.accessGranted(context)
+      val active = granted && settings.session != null
+      // Calendar, legacy backup and My use the original read without notification rows.
+      val metadata = query.isEmpty()
+      val memos = if (metadata) db.rows("SELECT * FROM inbox_memos ORDER BY createdAt DESC") else emptyList()
+      val sources = if (!metadata) emptyMap() else db.rawQuery("SELECT scheduleId,sourceApp FROM inbox_sources", null).use { rows ->
+        buildMap<String, String> { while (rows.moveToNext()) put(rows.getString(0), rows.getString(1)) }
       }
       val organized = db.rawQuery("SELECT organized FROM inbox_stats", null).use { it.moveToFirst(); it.getLong(0) }
-      val items = db.rows("SELECT * FROM inbox_items ORDER BY receivedAt DESC, rowid DESC")
-      val granted = NotificationSuggestionStore.accessGranted(context)
+      val page = if (query["mode"] != "settings" && (active || query["mode"] == "memos"))
+        InboxQuery.read(db, query) else InboxQuery.Page()
       mapOf("settings" to settings.toMap(), "accessGranted" to granted, "organized" to organized,
-        "items" to if (granted && settings.session != null) items else emptyList(),
-        "memos" to memos, "sources" to sources)
+        "items" to page.items, "groups" to page.groups, "apps" to page.apps, "page" to page.page, "total" to page.total,
+        "itemCount" to android.database.DatabaseUtils.queryNumEntries(db, "inbox_items"),
+        "usedBytes" to usage(db), "storageError" to (active && storageError),
+        "memos" to if (metadata) memos else page.memos, "sources" to sources)
+    }
+  }
+
+  // A reviewed item may have slid off this page after a new arrival. Only close for actual removal.
+  fun retained(context: Context, ids: List<String>) = ScheduleSerial.withLock {
+    require(ids.size in 1..200)
+    ScheduleStore(context).use { store ->
+      val db = store.writableDatabase
+      if (InboxSettings.reconcile(context, db).session == null) return@withLock false
+      val placeholders = ids.joinToString(",") { "?" }
+      android.database.DatabaseUtils.longForQuery(db,
+        "SELECT count(*) FROM inbox_items WHERE id IN ($placeholders)",ids.toTypedArray()) == ids.size.toLong()
+    }
+  }
+
+  fun photo(context: Context, id: String): ByteArray? = ScheduleSerial.withLock {
+    ScheduleStore(context).use { store ->
+      val db = store.writableDatabase
+      if (InboxSettings.reconcile(context, db).session == null) return@withLock null
+      db.rawQuery("SELECT jpeg FROM inbox_photos WHERE id=?", arrayOf(id)).use {
+        if (it.moveToFirst()) it.getBlob(0) else null
+      }
     }
   }
 

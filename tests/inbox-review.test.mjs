@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as inboxReview from '../src/features/inbox/review.ts';
 import { draftFor, selectedChoices, parseStart, groupByPackage } from '../src/features/inbox/review.ts';
 
 const now = new Date(2026,11,17,10).getTime();
@@ -8,6 +9,16 @@ const flight = {...meeting,id:'flight',title:'탑승',startAt:null};
 const link = {...flight,id:'link',kind:'memo'};
 const hello = {...link,id:'hi',kind:'ignore'};
 const later = {...link,id:'notice'};
+
+test('home restores supported page sizes only, clamps shrinking pages, and exposes the last partial page',()=>{
+  for (const value of [null, '', '0', '40', '1.5', 'invalid']) assert.equal(inboxReview.readPageSize(value),30);
+  for (const size of [10,30,50,100,200]) {
+    assert.equal(inboxReview.readPageSize(String(size)),size);
+    assert.deepEqual(inboxReview.pageRange(2*size+1,9,size),{page:3,pages:3,start:2*size+1,end:2*size+1});
+    assert.deepEqual(inboxReview.pageRange(size,2,size),{page:1,pages:1,start:1,end:size});
+  }
+  assert.deepEqual(inboxReview.pageRange(0,1,30),{page:1,pages:1,start:0,end:0});
+});
 
 test('review holds incomplete dates, separates explicit ignore from deferred rows and never picks up later arrivals',()=>{
   const drafts = [meeting,flight,link,hello,later].map(item=>draftFor(item,now));

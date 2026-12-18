@@ -1,10 +1,26 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { Inbox, type InboxSnapshot } from './native';
+import { Inbox, type InboxItem, type InboxRequest, type InboxSnapshot } from './native';
 
-export function useInbox() {
-  const [data, setData] = useState<InboxSnapshot>();
+export function useRetainedReview(
+  data: InboxSnapshot | undefined, items: InboxItem[] | null, setItems: (value:null)=>void,
+) {
+  useEffect(()=>{
+    if (!data || !items?.length || !data.accessGranted || !data.settings.enabled) return;
+    const visible = new Set(data.items.map(row=>row.id));
+    const missing = items.filter(item=>!visible.has(item.id)).map(row=>row.id);
+    if (!missing.length) return;
+    let active = true;
+    void Inbox.retained(missing).catch(()=>false).then(kept=>{
+      if (active && !kept) setItems(null);
+    });
+    return ()=>{active=false;};
+  },[data,items,setItems]);
+}
+
+export function useInbox(query?: InboxRequest) {
+  const [result, setData] = useState<{query?: InboxRequest; data: InboxSnapshot}>();
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const refresh = useRef<() => void>(() => {});
@@ -15,10 +31,10 @@ export function useInbox() {
       if (AppState.currentState !== 'active') return;
       const current = ++revision;
       setRefreshing(true);
-      void Inbox.snapshot().then(snapshot => {
+      void (query ? Inbox.snapshot(query) : Inbox.snapshot()).then(snapshot => {
         if (revision !== current) return;
         setError(false);
-        setData(snapshot);
+        setData({query, data: snapshot});
       }).catch(() => {
         if (revision !== current) return;
         setData(undefined);
@@ -48,6 +64,6 @@ export function useInbox() {
       state.remove();
       suspend();
     };
-  }, []));
-  return { data, error, refreshing, refresh: useCallback(() => refresh.current(), []) };
+  }, [query]));
+  return { data: result?.query === query ? result?.data : undefined, error, refreshing, refresh: useCallback(() => refresh.current(), []) };
 }

@@ -9,7 +9,7 @@ import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArraySet
 
 /** One SQLite database shared by JS, native entry, widgets, and receivers. */
-class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "push_office_local.db", null, 7) {
+class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "push_office_local.db", null, 8) {
   private val storageContext=context.applicationContext
   override fun onCreate(db: SQLiteDatabase) {
     db.execSQL("""CREATE TABLE schedules (
@@ -23,6 +23,7 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
       originId TEXT, originAt INTEGER)""")
     db.execSQL("CREATE INDEX schedules_start ON schedules(startAt)")
     InboxStore.createTables(db)
+    InboxStore.upgradeArchive(db)
   }
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
     if (oldVersion < 2) {
@@ -45,6 +46,7 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
       db.execSQL("ALTER TABLE schedules ADD COLUMN originAt INTEGER")
     }
     if (oldVersion < 7 && newVersion >= 7) InboxStore.createTables(db)
+    if (oldVersion < 8 && newVersion >= 8) InboxStore.upgradeArchive(db)
   }
   fun all(): List<ScheduleRecord> = readableDatabase.query("schedules", null, null, null, null, null, "startAt ASC").use { cursor ->
     buildList { while (cursor.moveToNext()) add(read(cursor)) }

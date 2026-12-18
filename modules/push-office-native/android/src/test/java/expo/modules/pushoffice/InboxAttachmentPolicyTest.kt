@@ -1,0 +1,40 @@
+package expo.modules.pushoffice
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class InboxAttachmentPolicyTest {
+  @Test fun roomIdentityNeverFallsBackToLabelsAndIsScopedByPublisherAndAccount() {
+    val key = InboxAttachmentPolicy.roomKey("com.test", "user-a", "same-name-1")
+    assertNotNull(key)
+    assertEquals(key, InboxAttachmentPolicy.roomKey("com.test", "user-a", "same-name-1"))
+    assertNotEquals(key, InboxAttachmentPolicy.roomKey("com.test", "user-b", "same-name-1"))
+    assertNotEquals(key, InboxAttachmentPolicy.roomKey("com.other", "user-a", "same-name-1"))
+    assertNotEquals(key, InboxAttachmentPolicy.roomKey("com.test", "user-a", "same-name-2"))
+    assertFalse(key!!.contains("user-a") || key.contains("same-name"))
+    assertNull(InboxAttachmentPolicy.roomKey("com.test", "user-a", null))
+    assertNull(InboxAttachmentPolicy.roomKey("com.test", "user-a", "  "))
+    assertNull(InboxAttachmentPolicy.roomKey("com.test", "user-a", "x".repeat(4097)))
+  }
+
+  @Test fun concealedOneTimeAndSensitiveLabelsDoNotUnlockAttachments() {
+    for (label in listOf("사진 한 번만 보기", "내용이 숨겨져 있습니다", "1회 보기", "사라지는 사진",
+      "새 메시지가 있습니다", "View once", "One-time photo", "Disappearing photo", "Sensitive content hidden",
+      "내일 인증번호를 보낼게요", "입금 알림", "비공개 채팅", "기밀자료", "잠금 해제 후 확인하세요",
+      "프로필 사진이 변경되었습니다.", "Liked your photo", "Profile image has been updated",
+      "사진을 한 번 볼 수 있습니다.", "사진을 보려면 앱을 열어 주세요")) {
+      assertFalse(label, InboxAttachmentPolicy.visible(label, setOf("기밀")))
+    }
+    assertTrue(InboxAttachmentPolicy.visible("가족 모임", setOf("기밀")))
+    assertTrue(InboxAttachmentPolicy.visible("사진을 보냈습니다.", emptySet()))
+  }
+
+  @Test fun compressedPicturesCannotRequestUnboundedPixelBuffers() {
+    assertNull(InboxAttachmentPolicy.sampleSize(-1, 30))
+    assertNull(InboxAttachmentPolicy.sampleSize(Int.MAX_VALUE, Int.MAX_VALUE))
+    assertNull(InboxAttachmentPolicy.sampleSize(30, 30000))
+    assertNull(InboxAttachmentPolicy.sampleSize(8192, 8192))
+    assertEquals(1, InboxAttachmentPolicy.sampleSize(640, 480))
+    assertEquals(4, InboxAttachmentPolicy.sampleSize(3024, 4032))
+  }
+}

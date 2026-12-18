@@ -7,4 +7,4 @@ bash ../.github/ci/retry-gradle-resolution.sh ./gradlew -I ../.github/ci/kotlin-
   '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g' \
   -Pkotlin.compiler.execution.strategy=in-process \
   -PreactNativeArchitectures=x86_64 \
-  -Pandroid.testInstrumentationRunnerArguments.class=expo.modules.pushoffice.NotiAi01PersistenceTest,expo.modules.pushoffice.ReminderSchedulerRecoveryTest,expo.modules.pushoffice.ScheduleRemindersDeviceTest,expo.modules.pushoffice.ScheduleOccurrencesDeviceTest,expo.modules.pushoffice.ShareTextDeviceTest,expo.modules.pushoffice.InboxStoreDeviceTest
+  -Pandroid.testInstrumentationRunnerArguments.class=expo.modules.pushoffice.NotiAi01PersistenceTest,expo.modules.pushoffice.ReminderSchedulerRecoveryTest,expo.modules.pushoffice.ScheduleRemindersDeviceTest,expo.modules.pushoffice.ScheduleOccurrencesDeviceTest,expo.modules.pushoffice.ShareTextDeviceTest,expo.modules.pushoffice.InboxStoreDeviceTest,expo.modules.pushoffice.InboxAttachmentDeviceTest,expo.modules.pushoffice.InboxRetentionDeviceTest

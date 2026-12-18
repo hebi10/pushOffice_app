@@ -6,6 +6,7 @@ import { AssistantButton, assistantStyles as s } from '@/src/components/Assistan
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { uiRadii, uiSizes, uiSpacing, uiTypography } from '@/src/lib/designTokens';
 import { dayjs } from '@/src/lib/time';
+import { InboxPhoto } from './InboxPhoto';
 import type { InboxItem, InboxKind } from './native';
 
 export const labels = { schedule: '일정', memo: '메모', ignore: '무시' };
@@ -13,12 +14,12 @@ export const labels = { schedule: '일정', memo: '메모', ignore: '무시' };
 const filters = { all:'전체', schedule:'일정 후보', memo:'메모 후보' };
 export type Filter = keyof typeof filters;
 
-export function InboxControls({filter,setFilter,count,onReview,example=false}: {
-  filter: Filter; setFilter: (value: Filter)=>void; count: number; onReview: ()=>void; example?: boolean;
+export function InboxControls({filter,setFilter,count,onReview,example=false,paged=false}: {
+  filter: Filter; setFilter: (value: Filter)=>void; count: number; onReview: ()=>void; example?: boolean; paged?: boolean;
 }) {
   const {colors}=useTheme();
   return <>
-    <AssistantButton label={example && filter==='all' ? `예시 알림 ${count}건 정리` : `${filter==='all' ? '미정리 알림' : filters[filter]} ${count}건 한 번에 정리`}
+    <AssistantButton label={paged ? '이 페이지 '+count+'건 정리' : example && filter==='all' ? `예시 알림 ${count}건 정리` : `${filter==='all' ? '미정리 알림' : filters[filter]} ${count}건 한 번에 정리`}
       icon="sparkles-outline" disabled={!count} onPress={onReview} />
     <View style={styles.wrap}>
       {(Object.keys(filters) as Filter[]).map(key=>
@@ -108,17 +109,19 @@ export function NotificationCard({item, onPress}: {item: InboxItem; onPress: () 
   const kind = item.state === 'pending' ? item.kind : item.state;
   const text = item.state === 'pending' ? (kind === 'ignore' ? '무시 제안' : labels[kind] + ' 후보') :
     ({schedule:'달력 등록됨', memo:'메모 저장됨', ignore:'무시됨'})[item.state];
-  return <Pressable accessibilityRole="button" accessibilityHint="알림 상세 보기" onPress={onPress}
-    style={[styles.card, {backgroundColor:colors.surface, borderColor:colors.surfaceBorder}]}>
-    <View style={styles.row}>
-      <AppLabel item={item} detail />
-      <Text style={[s.caption,{fontSize:13,color:colors.textSecondary}]}>
-        {dayjs(item.receivedAt).format(dayjs().isSame(item.receivedAt, 'day') ? 'A h:mm' : 'M월 D일')}
-      </Text>
-    </View>
-    <Text numberOfLines={3} style={[s.body,{color:colors.text}]}>{item.body}</Text>
-    <Badge kind={kind} text={text} />
-  </Pressable>;
+  return <View style={[styles.card, {backgroundColor:colors.surface, borderColor:colors.surfaceBorder}]}>
+    <Pressable accessibilityRole="button" accessibilityHint="알림 상세 보기" onPress={onPress} style={styles.stack}>
+      <View style={styles.row}>
+        <AppLabel item={item} detail />
+        <Text style={[s.caption,{fontSize:13,color:colors.textSecondary}]}>
+          {dayjs(item.receivedAt).format(dayjs().isSame(item.receivedAt, 'day') ? 'A h:mm' : 'M월 D일')}
+        </Text>
+      </View>
+      <Text numberOfLines={3} style={[s.body,{color:colors.text}]}>{item.body}</Text>
+      <Badge kind={kind} text={text} />
+    </Pressable>
+    {item.hasImage && <InboxPhoto item={item} />}
+  </View>;
 }
 
 export const styles = StyleSheet.create({

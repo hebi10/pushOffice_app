@@ -11,7 +11,7 @@ test('Filtered review handles only displayed rows', () => {
   assert.ok(code.includes("setReview(shown)"), "setReview(shown)");
   const controls = read('src/features/inbox/InboxUI.tsx');
   for (const screen of [code, read('src/features/inbox/InboxPreview.tsx')]) {
-    assert.match(screen, /<InboxControls [^>]*count=\{shown.length\} onReview=\{\(\)=>setReview\(shown\)\}/);
+    assert.match(screen, /<InboxControls [\s\S]*?count=\{shown\.length\}\s+onReview=\{\(\)=>setReview\(shown\)\}/);
   }
   assert.match(controls, /disabled=\{!count\} onPress=\{onReview\}/);
 });

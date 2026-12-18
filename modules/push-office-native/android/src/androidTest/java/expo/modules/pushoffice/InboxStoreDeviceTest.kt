@@ -10,6 +10,61 @@ import org.junit.Test
 class InboxStoreDeviceTest {
   private val context = ApplicationProvider.getApplicationContext<Context>()
 
+  @Test fun archivedRowsBeyondTheFirstPageStaySearchable() {
+    SQLiteDatabase.create(null).use { db ->
+      db.execSQL("CREATE TABLE schedules(id TEXT)")
+      InboxStore.createTables(db)
+      InboxStore.upgradeArchive(db)
+      db.execSQL("""WITH RECURSIVE entries(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM entries WHERE n<100000)
+        INSERT INTO inbox_items(id,fingerprint,sourceApp,packageName,title,body,receivedAt,kind,suggestedTitle)
+        SELECT n,n,'앱','com.test','대화',CASE WHEN n=1 THEN '첫 알림' ELSE '다른 알림' END,n,
+        CASE WHEN n%2=1 THEN 'schedule' ELSE 'memo' END,'대화' FROM entries""")
+      val home = mapOf("mode" to "home", "filter" to "schedule", "size" to 30, "page" to 9999)
+      val result = InboxQuery.read(db, home)
+      assertEquals(50000,result.total)
+      assertEquals(1667,result.page)
+      assertEquals(20,result.items.size)
+      assertEquals("1",result.items.last()["id"])
+      val search = InboxQuery.read(db,mapOf("mode" to "items","search" to "첫 알림"))
+      assertEquals("1",search.items.single()["id"])
+    }
+  }
+
+  @Test fun migratingV7PreservesRowsAndCountsOnlyStoredNotificationData() {
+    SQLiteDatabase.create(null).use { db ->
+      db.execSQL("CREATE TABLE schedules(id TEXT)")
+      InboxStore.createTables(db)
+      val id = db.sample(10)
+      ScheduleStore(context).use { it.onUpgrade(db, 7, 8) }
+      assertTrue(InboxStore.usage(db) > 0)
+      assertEquals(1L, db.count("inbox_items"))
+      db.execSQL("INSERT INTO inbox_photos(id,jpeg) VALUES(?,?)", arrayOf<Any>(id, byteArrayOf(1,2,3)))
+      db.delete("inbox_items", "id=?", arrayOf(id))
+      assertEquals(0L, db.count("inbox_photos"))
+      assertEquals(0L, InboxStore.usage(db))
+    }
+  }
+
+  @Test fun filtersBeforePagingAndKeepsEqualNamedRoomsAndOtherSeparate() = isolated { _, db ->
+    val pkg = UUID.randomUUID().toString()
+    val ids = List(32) { index ->
+      db.sample(100L).also { id ->
+        db.execSQL("UPDATE inbox_items SET packageName=?,roomKey=?,roomName='같은 이름',state=? WHERE id=?",
+          arrayOf(pkg, if (index == 0) null else (index % 2).toString(), if (index == 31) "ignore" else "pending",id))
+      }
+    }
+    val request = mapOf("source" to pkg, "mode" to "home", "page" to 2, "size" to 30)
+    val home = InboxQuery.read(db, request)
+    assertEquals(31, home.total)
+    assertEquals(ids.first(), home.items.single()["id"])
+    val rooms = InboxQuery.read(db, request + ("mode" to "rooms"))
+    assertEquals(3, rooms.groups.size)
+    assertEquals(32, rooms.groups.sumOf { (it["count"] as Number).toInt() })
+    val other = InboxQuery.read(db, request + mapOf("mode" to "items","room" to ""))
+    assertEquals(ids.first(),other.items.single()["id"])
+    assertEquals(0,InboxQuery.read(db, request + ("search" to "%")).total)
+  }
+
   @Test fun upgradingFromV6PreservesSchedulesAndDoesNotImportOldCandidates() {
     SQLiteDatabase.create(null).use { db ->
       db.execSQL("CREATE TABLE schedules(id TEXT, originId TEXT)")

@@ -1,6 +1,10 @@
 import { router, useNavigation } from 'expo-router';
-import React, { useEffect, useLayoutEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { InboxPager } from '@/src/features/inbox/InboxPager';
+import { pageSizes, readPageSize } from '@/src/features/inbox/review';
+import { SettingsChoiceRow } from '@/src/components/settings/SettingsUI';
 import { AssistantButton, AssistantCard, assistantStyles as s } from '@/src/components/AssistantUI';
 import { PushOfficeNative } from '@/modules/push-office-native';
 import { showError } from '@/src/components/ui/toast';
@@ -8,40 +12,61 @@ import { InboxPreview } from '@/src/features/inbox/InboxPreview';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { type Filter, IconButton, InboxControls, LoadState, NotificationCard, Notice, Sheet, styles } from '@/src/features/inbox/InboxUI';
 import { ReviewSheet } from '@/src/features/inbox/ReviewSheet';
-import { useInbox } from '@/src/features/inbox/useInbox';
+import { useInbox, useRetainedReview } from '@/src/features/inbox/useInbox';
 import type { InboxItem } from '@/src/features/inbox/native';
 import { PlayUpdateDialog } from '@/src/features/playUpdate/PlayUpdateDialog';
 import { useSchedules } from '@/src/features/schedules';
 
+const PAGE_SIZE_KEY = '@pushoffice/home-page-size';
+
 export default function HomeScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation();
-  const { data, error, refreshing, refresh } = useInbox();
   const schedules = useSchedules();
   const [filter,setFilter] = useState<Filter>('all');
   const [source,setSource] = useState<string|null>(null);
+  const list = useRef<FlatList<InboxItem>>(null);
+  const [page,setPage] = useState(1);
+  const [size,setSize] = useState<number>(30);
+  const [chooseSize,setChooseSize] = useState(false);
+  const sizePicked = useRef(false);
+  useEffect(()=>{
+    let live = true;
+    void AsyncStorage.getItem(PAGE_SIZE_KEY).then(value=>{
+      if (live && !sizePicked.current) setSize(readPageSize(value));
+    }).catch(()=>{});
+    return ()=>{live=false;};
+  },[]);
+  const query = useMemo(()=>({mode:'home' as const,source,filter,page,size}),[source,filter,page,size]);
+  const { data, error, refreshing, refresh } = useInbox(query);
+  useEffect(()=>{list.current?.scrollToOffset({offset:0,animated:false});},[query]);
+  useEffect(()=>{if (data && data.page!==page) setPage(data.page);},[data,page]);
+  const changeSize = (value:number)=>{
+    sizePicked.current=true;
+    setSize(value); setPage(1); setChooseSize(false);
+    void AsyncStorage.setItem(PAGE_SIZE_KEY,String(value)).catch(()=>
+      showError(null,'페이지 크기를 저장하지 못했어요. 이번에만 적용해요.'));
+  };
   const [choosing,setChoosing] = useState(false);
   const [review,setReview] = useState<InboxItem[]|null>(null);
+  useRetainedReview(data,review,setReview);
   const [preview,setPreview] = useState(false);
   const enabled = data?.accessGranted && data.settings.enabled && data.settings.packages.length > 0;
   useLayoutEffect(()=>{
     navigation.setOptions({headerRight:()=> preview ? null : <IconButton name="options-outline" label="앱별 필터" onPress={()=>setChoosing(true)} />});
   },[navigation,preview]);
   useEffect(()=>{
-    if (error || (data && !enabled)) { setReview(null); setSource(null); setChoosing(false); }
-    if (data) {
-      const ids = new Set(data.items.map(row => row.id));
-      setReview(current => current?.some(item => !ids.has(item.id)) ? null : current);
-    }
+    if (error || (data && !enabled)) { setReview(null); setSource(null); setChoosing(false); setChooseSize(false); }
   },[error,data,enabled]);
 
   if (process.env.EXPO_PUBLIC_INBOX_PREVIEW === '1' && preview) {
     return <InboxPreview exit={()=>setPreview(false)} />;
   }
   const pending = enabled ? data.items.filter(item=>item.state==='pending') : [];
-  const names = new Map(pending.map(item=>[item.packageName,item.sourceApp]));
+  const names = new Map(data?.apps.map(app=>[app.packageName,app.name]));
   const shown = pending.filter(item=>(filter==='all' || item.kind===filter) && (!source || item.packageName===source));
-  const clear = () => { setFilter('all'); setSource(null); };
+  const clear = () => { setPage(1); setFilter('all'); setSource(null); };
+  const selectApp = (pkg:string|null) => { setPage(1); setSource(pkg); setChoosing(false); };
   const settings = () => router.navigate('/(tabs)/settings');
   const empty = !data ? <LoadState error={error} refresh={refresh} /> : !enabled ?
     <AssistantCard title={!data.accessGranted ? '알림 접근이 꺼져 있어요' : data.settings.packages.length ? '알림 수집이 꺼져 있어요' : '알림을 읽을 앱을 선택해 주세요'}
@@ -59,23 +84,33 @@ export default function HomeScreen() {
     </AssistantCard>;
 
   return <>
-    <FlatList style={{backgroundColor:colors.background}} contentContainerStyle={s.content} data={shown}
+    <FlatList ref={list} style={{backgroundColor:colors.background}} contentContainerStyle={s.content} data={shown}
       keyExtractor={row=>row.id} refreshing={refreshing} onRefresh={refresh}
       ListHeaderComponent={enabled ? <View style={styles.stack}>
-        <InboxControls filter={filter} setFilter={setFilter} count={shown.length} onReview={()=>setReview(shown)} />
-        {source && <AssistantButton label={(names.get(source) ?? source)+' 필터 해제'} icon="close" secondary onPress={()=>setSource(null)} />}
+        {data.storageError && <Notice error>저장 공간이 부족해 새 알림을 저장하지 못했어요. 기기 공간을 확인해 주세요.</Notice>}
+        <InboxControls filter={filter} setFilter={value=>{setPage(1);setFilter(value);}} count={shown.length}
+          onReview={()=>setReview(shown)} paged={data.total>size} />
+        <InboxPager page={data.page} size={size} total={data.total} onPage={setPage} chooseSize={()=>setChooseSize(true)} />
+        {source && <AssistantButton label={(names.get(source) ?? source)+' 필터 해제'} icon="close" secondary onPress={()=>selectApp(null)} />}
       </View> : null}
       renderItem={({item})=><NotificationCard item={item} onPress={()=>setReview([item])} />}
       ListEmptyComponent={empty}
-      ListFooterComponent={process.env.EXPO_PUBLIC_INBOX_PREVIEW === '1' ?
-        <AssistantButton label="예시로 체험" secondary icon="eye-outline" onPress={()=>setPreview(true)} /> : null} />
+      ListFooterComponent={<>
+        {enabled && <InboxPager page={data.page} size={size} total={data.total} onPage={setPage} />}
+        {process.env.EXPO_PUBLIC_INBOX_PREVIEW === '1' &&
+          <AssistantButton label="예시로 체험" secondary icon="eye-outline" onPress={()=>setPreview(true)} />}
+      </>} />
+    {chooseSize && <Sheet title="페이지당 알림 수" onDismiss={()=>setChooseSize(false)}>
+      {pageSizes.map(value=><SettingsChoiceRow key={value} icon="list-outline" selected={value===size}
+        title={value+'개'+(value===30?' (기본)':'')} onPress={()=>changeSize(value)} />)}
+    </Sheet>}
     {choosing && <Sheet title="앱별 필터" onDismiss={()=>setChoosing(false)}>
-      <AssistantButton label="전체 앱" icon="apps-outline" secondary={source!==null} onPress={()=>{setSource(null);setChoosing(false);}} />
+      <AssistantButton label="전체 앱" icon="apps-outline" secondary={source!==null} onPress={()=>selectApp(null)} />
       {[...names].map(([pkg,name])=><AssistantButton key={pkg} label={name} secondary={source!==pkg}
-        icon="notifications-outline" onPress={()=>{setSource(pkg);setChoosing(false);}} />)}
+        icon="notifications-outline" onPress={()=>selectApp(pkg)} />)}
       <AssistantButton label="알림 수집 설정" icon="settings-outline" secondary onPress={()=>{setChoosing(false);settings();}} />
     </Sheet>}
     {review && <ReviewSheet items={review} visible={!!enabled} onDismiss={()=>setReview(null)} refresh={refresh} />}
-    <PlayUpdateDialog blocked={!!review || choosing || schedules.isLoading || (!data && !error)} />
+    <PlayUpdateDialog blocked={!!review || chooseSize || choosing || schedules.isLoading || (!data && !error)} />
   </>;
 }
