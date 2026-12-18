@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { InboxSettings } from '@/src/features/inbox/InboxSettings';
+import { Inbox } from '@/src/features/inbox/native';
 import { AppDialog } from '@/src/components/ui/AppDialog';
 import { ScreenIntro } from '@/src/components/ui/ScreenIntro';
 import { useFocusEffect } from 'expo-router';
@@ -235,6 +236,10 @@ export default function SettingsScreen() {
                     else setNotice({ title: '빠른 설정', message: '먼저 빠른 설정 사용을 켜 주세요.' });
                   }}
                 />
+                <SettingsActionRow icon="apps-outline" title="앱별 알림 위젯 추가" description="홈 화면에서 자주 쓰는 앱의 알림 모음 열기"
+                  onPress={() => { void Inbox.openWidgetSettings(false).catch(e => showError(e, '위젯 추가 화면을 열 수 없어요.')); }} />
+                <SettingsActionRow icon="options-outline" title="앱별 알림 위젯 관리" description="위젯별 앱 선택과 순서 변경"
+                  onPress={() => { void Inbox.openWidgetSettings(true).catch(e => showError(e, '위젯 관리 화면을 열 수 없어요.')); }} />
                 <SettingsActionRow icon="calendar-outline" title="다음 일정 위젯 추가" description="가까운 일정 표시" onPress={() => { void pin('small'); }} />
                 <SettingsActionRow icon="list-outline" title="오늘 일정 위젯 추가" description="오늘 일정 목록 표시" onPress={() => { void pin('agenda'); }} />
                 <SettingsNote>위젯은 Android 홈 화면에서 실제 추가 여부를 확인하세요.</SettingsNote>

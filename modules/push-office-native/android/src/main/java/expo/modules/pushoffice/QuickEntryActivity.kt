@@ -67,6 +67,7 @@ class QuickEntryActivity : Activity() {
   override fun onCreate(state: Bundle?) {
     setTheme(if (isDark) R.style.PushOfficeEntryDark else R.style.PushOfficeEntryLight)
     super.onCreate(state)
+    InboxWidgetLaunchActivity.editing(this)
     if (state?.getBoolean("committed") == true) { finish(); return }
     WindowCompat.setDecorFitsSystemWindows(window, false)
     WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -672,6 +673,10 @@ class QuickEntryActivity : Activity() {
     session.resume()
   }
   override fun onPause() { session.pause(); stopSpeech(); cancelModel(); super.onPause() }
+  override fun finish() {
+    InboxWidgetLaunchActivity.finished(this)
+    super.finish()
+  }
   override fun onDestroy() { exitEditor(); scope.cancel(); super.onDestroy() }
   private fun dp(value: Int)=(resources.displayMetrics.density*value).toInt()
   companion object { private const val REMINDER_PERMISSION = 81; private val FORMAT=DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm") }

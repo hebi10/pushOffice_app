@@ -4,6 +4,16 @@ import * as inboxReview from '../src/features/inbox/review.ts';
 import { draftFor, selectedChoices, parseStart, groupByPackage } from '../src/features/inbox/review.ts';
 
 const now = new Date(2026,11,17,10).getTime();
+
+test('home removes only the visible app prefix, never the accessible name or original title',()=>{
+  assert.equal(typeof inboxReview.homeCardHeader,'function');
+  const item={sourceApp:'메신저',title:'기획팀 회의',icon:null,hasImage:false};
+  assert.deepEqual(inboxReview.homeCardHeader(item),
+    {title:'기획팀 회의', initial:'메', label:'메신저, 기획팀 회의'});
+  assert.equal(inboxReview.homeCardHeader({...item,title:'   '}).title,'제목 없는 알림');
+  assert.equal(inboxReview.homeCardHeader({...item,title:'',hasImage:true}).title,'사진');
+  assert.equal(inboxReview.homeCardHeader({...item,title:'메신저 행사'}).title,'메신저 행사');
+});
 const meeting = {id:'meeting', title:'회의', body:'내일 3시', kind:'schedule', startAt:now+3600000, state:'pending'};
 const flight = {...meeting,id:'flight',title:'탑승',startAt:null};
 const link = {...flight,id:'link',kind:'memo'};

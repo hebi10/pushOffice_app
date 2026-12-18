@@ -11,6 +11,19 @@
     </intent>
   </queries>
   <application>
+    <activity android:name=".InboxWidgetLaunchActivity" android:exported="false"
+      android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"
+      android:theme="@android:style/Theme.NoDisplay" />
+    <activity android:name=".InboxWidgetActivity" android:exported="false"
+      android:label="@string/widget_inbox_label" android:theme="@style/PushOfficeEntryLight"
+      android:windowSoftInputMode="adjustResize" />
+    <activity-alias android:name="expo.modules.pushoffice.InboxWidgetConfigure"
+      android:targetActivity=".InboxWidgetActivity" android:exported="true"
+      android:label="@string/widget_inbox_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+      </intent-filter>
+    </activity-alias>
     <activity android:name=".QuickEntryActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:theme="@style/PushOfficeEntryLight" android:windowSoftInputMode="adjustResize" />
     <activity android:name=".ShareTextActivity" android:exported="true" android:label="Push Office 일정 입력"
       android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true" android:noHistory="true">
@@ -28,6 +41,21 @@
     <service android:name=".ScheduleTileService" android:label="@string/tile_label" android:icon="@drawable/ic_schedule_tile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
       <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
     </service>
+    <receiver android:name=".InboxWidgetProvider" android:exported="false" android:label="@string/widget_inbox_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.LOCALE_CHANGED" />
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.PACKAGE_FULLY_REMOVED" />
+        <action android:name="android.intent.action.PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.PACKAGE_CHANGED" />
+        <data android:scheme="package" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_inbox_info" />
+    </receiver>
     <receiver android:name=".ScheduleWidgetProvider" android:exported="false" android:label="@string/widget_small_label">
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="expo.modules.pushoffice.SCHEDULES_CHANGED"/><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.TIME_SET"/><action android:name="android.intent.action.TIMEZONE_CHANGED"/><action android:name="android.intent.action.DATE_CHANGED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_small_info"/>

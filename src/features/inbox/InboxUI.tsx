@@ -7,6 +7,8 @@ import { useTheme } from '@/src/contexts/ThemeContext';
 import { uiRadii, uiSizes, uiSpacing, uiTypography } from '@/src/lib/designTokens';
 import { dayjs } from '@/src/lib/time';
 import { InboxPhoto } from './InboxPhoto';
+import { archiveRequests } from './ConversationNavigation';
+import { homeCardHeader } from './review';
 import type { InboxItem, InboxKind } from './native';
 
 export const labels = { schedule: '일정', memo: '메모', ignore: '무시' };
@@ -49,6 +51,10 @@ export function Sheet({ title, search, children, onDismiss, footer, busy, visibl
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  // A widget opened from the launcher must not replace an unfinished review or edit.
+  // Backgrounding temporarily hides the modal while the archive is rechecked.
+  // The draft still exists until the sheet actually unmounts.
+  React.useEffect(() => archiveRequests.hold(), []);
   const close = () => { if (!busy) onDismiss(); };
   return <Modal transparent visible={visible} onRequestClose={close}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -104,27 +110,59 @@ export function AppLabel({ item, detail }: {item: InboxItem; detail?: boolean}) 
   </View>;
 }
 
-export function NotificationCard({item, onPress}: {item: InboxItem; onPress: () => void}) {
+function HomeLabel({item}: {item: InboxItem}) {
+  const { colors } = useTheme();
+  const [broken, setBroken] = React.useState(false);
+  const { title, initial } = homeCardHeader(item);
+  return <View style={[styles.row, styles.flex]}>
+    {item.icon && !broken
+      ? <Image source={{uri:item.icon}} onError={()=>setBroken(true)} style={{width:24,height:24}} />
+      : <View style={[styles.fallback, {backgroundColor:colors.inputBackground}]}>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={{fontWeight:'700',color:colors.text}}>{initial}</Text>
+        </View>}
+    <Text numberOfLines={2} style={[uiTypography.sectionTitle, styles.flex, {color:colors.text}]}>{title}</Text>
+  </View>;
+}
+
+export function NotificationCard({item, onPress, onReview, highlighted}: {
+  item: InboxItem; onPress: () => void; onReview?: () => void; highlighted?: boolean;
+}) {
   const { colors } = useTheme();
   const kind = item.state === 'pending' ? item.kind : item.state;
   const text = item.state === 'pending' ? (kind === 'ignore' ? '무시 제안' : labels[kind] + ' 후보') :
     ({schedule:'달력 등록됨', memo:'메모 저장됨', ignore:'무시됨'})[item.state];
-  return <View style={[styles.card, {backgroundColor:colors.surface, borderColor:colors.surfaceBorder}]}>
-    <Pressable accessibilityRole="button" accessibilityHint="알림 상세 보기" onPress={onPress} style={styles.stack}>
+  const label = onReview ? homeCardHeader(item).label : null;
+  const time = dayjs(item.receivedAt).format(dayjs().isSame(item.receivedAt, 'day') ? 'A h:mm' : 'M월 D일');
+  return <View style={[styles.card, {backgroundColor:colors.surface, borderColor:colors.surfaceBorder},
+    highlighted && {borderColor:colors.brandAccent, backgroundColor:colors.primaryLight}]}>
+    <Pressable accessibilityRole="button" accessibilityState={{selected:!!highlighted}}
+      accessibilityLabel={label ? [label, time, item.body, text].filter(Boolean).join(', ') : undefined}
+      accessibilityHint={onReview?'앱 구분에서 이 알림 보기':'알림 상세 보기'} onPress={onPress} style={styles.stack}>
       <View style={styles.row}>
-        <AppLabel item={item} detail />
+        {onReview ? <HomeLabel item={item} /> : <AppLabel item={item} detail />}
         <Text style={[s.caption,{fontSize:13,color:colors.textSecondary}]}>
-          {dayjs(item.receivedAt).format(dayjs().isSame(item.receivedAt, 'day') ? 'A h:mm' : 'M월 D일')}
+          {time}
         </Text>
       </View>
       <Text numberOfLines={3} style={[s.body,{color:colors.text}]}>{item.body}</Text>
-      <Badge kind={kind} text={text} />
+      {!onReview && <Badge kind={kind} text={text} />}
     </Pressable>
+    {onReview && <View style={[styles.wrap,{justifyContent:'space-between',marginVertical:-uiSpacing.xs}]}>
+      <View accessible={false} importantForAccessibility="no-hide-descendants"><Badge kind={kind} text={text} /></View>
+      <Pressable accessibilityRole="button" accessibilityLabel={label+' 정리'} onPress={onReview} style={styles.touch}>
+        {({pressed})=><View style={[styles.organize,{backgroundColor:pressed?colors.primaryLight:colors.inputBackground}]}>
+          <Text style={[s.subtitle,{fontWeight:'600',color:colors.text}]}>정리</Text>
+        </View>}
+      </Pressable>
+    </View>}
     {item.hasImage && <InboxPhoto item={item} />}
   </View>;
 }
 
 export const styles = StyleSheet.create({
+  fallback:{width:24,height:24,borderRadius:uiRadii.field,alignItems:'center',justifyContent:'center'},
+  organize:{minWidth:uiSizes.touchMinHeight,minHeight:28,justifyContent:'center',alignItems:'center',
+    borderRadius:uiRadii.field,paddingHorizontal:uiSpacing.xs,paddingVertical:uiSpacing.xxs},
   row:{flexDirection:'row', alignItems:'center', gap:uiSpacing.xs},
   wrap:{flexDirection:'row', flexWrap:'wrap', alignItems:'center', gap:uiSpacing.xs},
   stack:{gap:uiSpacing.sm},

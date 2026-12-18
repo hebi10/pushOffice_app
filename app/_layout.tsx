@@ -6,6 +6,7 @@ import { ThemeProvider, useTheme } from '@/src/contexts/ThemeContext';
 import { useNativeAssistantSync } from '@/src/features/notifications/useNativeAssistant';
 import { useAuthInit } from '@/src/features/auth/useAuthInit';
 import { useLaunchIntent } from '@/src/features/notifications/useLaunchIntent';
+import { useArchiveLaunch } from '@/src/features/inbox/useArchiveLaunch';
 import { useNotificationListener } from '@/src/features/notifications';
 import { PlayUpdateHomeReady } from '@/src/features/playUpdate/PlayUpdateDialog';
 import { store, useAppSelector } from '@/src/store/store';
@@ -33,6 +34,7 @@ function InnerLayout() {
 
   const launchIntent = useLaunchIntent(!isLoading && isAuthenticated);
   useNotificationListener(launchIntent.receive);
+  useArchiveLaunch(launchIntent.ready && notice === null);
 
   return (
     <>

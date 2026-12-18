@@ -1,0 +1,17 @@
+<resources>
+  <string name="widget_inbox_label">앱별 알림 위젯</string>
+  <string name="widget_inbox_description">선택한 앱의 알림함을 엽니다. 앱을 최대 4개까지 배치할 수 있습니다.</string>
+  <string name="widget_inbox_setup">앱별 알림 위젯 설정</string>
+  <string name="widget_inbox_open">%1$s 알림함 열기</string>
+
+  <style name="WidgetInboxButton">
+    <item name="android:layout_width">0dp</item>
+    <item name="android:layout_height">match_parent</item>
+    <item name="android:layout_weight">1</item>
+    <item name="android:minWidth">48dp</item>
+    <item name="android:minHeight">48dp</item>
+    <item name="android:padding">5dp</item>
+    <item name="android:scaleType">centerInside</item>
+    <item name="android:visibility">gone</item>
+  </style>
+</resources>

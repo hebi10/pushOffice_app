@@ -1,5 +1,6 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
+import type { Destination } from './ConversationNavigation';
 
 export type InboxKind = 'schedule' | 'memo' | 'ignore';
 export type InboxSettings = { enabled: boolean; packages: string[]; keywords: string[]; days: number; maxMB: number;
@@ -28,7 +29,10 @@ export type InboxSnapshot = {
 export type InboxResult = { saved: string[]; failed: string[]; reminderFailed: boolean };
 export type InboxApp = { packageName: string; name: string };
 
-declare class InboxNativeModule extends NativeModule<{ inboxChanged: () => void }> {
+declare class InboxNativeModule extends NativeModule<{ inboxChanged: () => void; inboxWidget: () => void }> {
+  takeWidgetTarget(): Promise<string | null>;
+  openWidgetSettings(manage: boolean): Promise<void>;
+  locate(packageName: string, itemId: string | null): Promise<Destination>;
   snapshot(query: InboxRequest | Record<string,never>): Promise<InboxSnapshot & { icons: Record<string, string> }>;
   preview(settings: InboxSettings): Promise<{count: number; pending: number; token: string}>;
   retained(ids: string[]): Promise<boolean>;
@@ -49,6 +53,13 @@ function native() {
 }
 
 export const Inbox = {
+  takeWidgetTarget: async () => moduleInstance?.takeWidgetTarget() ?? null,
+  openWidgetSettings: async (manage: boolean) => native().openWidgetSettings(manage),
+  subscribeWidget: (fn: () => void) => {
+    const listener = moduleInstance?.addListener('inboxWidget', fn);
+    return () => { listener?.remove(); };
+  },
+  locate: (packageName: string, itemId?: string) => native().locate(packageName, itemId ?? null),
   snapshot: async (query?: InboxRequest): Promise<InboxSnapshot> => {
     const data = await native().snapshot(query ?? {});
     // The bridge transports each icon only once, even in a long thread.

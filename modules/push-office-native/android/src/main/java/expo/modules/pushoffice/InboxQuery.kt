@@ -7,6 +7,8 @@ internal typealias InboxRow = Map<String, Any?>
 
 /** Filter in SQLite before paging. Neither the gallery bytes nor the deduplication key cross this bridge. */
 internal object InboxQuery {
+  private const val DEFAULT_SIZE = 30
+
   data class Page(
     val total: Int = 0, val page: Int = 1, val items: List<InboxRow> = emptyList(),
     val groups: List<InboxRow> = emptyList(), val memos: List<InboxRow> = emptyList(),
@@ -24,6 +26,24 @@ internal object InboxQuery {
       }
     }
   }.toMap()
+
+  /** Rank in the unfiltered archive, including saved and ignored items and equal-time arrivals. */
+  fun pageOf(db: SQLiteDatabase, pkg: String, room: String?, receivedAt: Long, rowId: Long): Int {
+    val where = "packageName=? AND receivedAt>=? AND (receivedAt>? OR rowid>?)"
+    val at = receivedAt.toString()
+    val args = arrayOf(pkg, at, at, rowId.toString())
+    val before = if (room != null && InboxRoomView.needsFallback(db, pkg)) {
+      InboxRoomView.count(db, pkg, where, args, room)
+    } else {
+      val filter = if (room == null) "" else " AND roomKey=?"
+      val values = if (room == null) args else args + room
+      db.rawQuery("SELECT count(*) FROM inbox_items WHERE $where$filter", values).use {
+        it.moveToFirst()
+        it.getInt(0)
+      }
+    }
+    return before / DEFAULT_SIZE + 1
+  }
 
   fun read(db: SQLiteDatabase, query: Map<String, Any?>, grouping: Boolean = true): Page {
     val mode = query["mode"] as? String ?: return Page()
@@ -55,7 +75,7 @@ internal object InboxQuery {
       conditions.add(fields.joinToString(" OR ", "(", ")") { "instr(lower($it),lower(?))>0" })
       fields.forEach { args.add(search) }
     }
-    val size = (query["size"] as? Number)?.toInt()?.takeIf { it in setOf(10,30,50,100,200) } ?: 30
+    val size = (query["size"] as? Number)?.toInt()?.takeIf { it in setOf(10,DEFAULT_SIZE,50,100,200) } ?: DEFAULT_SIZE
     val requestedPage = ((query["page"] as? Number)?.toInt() ?: 1).coerceAtLeast(1)
     if (byRoom && source != null && InboxRoomView.needsFallback(db, source)) {
       return InboxRoomView.read(db, source, conditions.joinToString(" AND "), args.toTypedArray(),

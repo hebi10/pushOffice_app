@@ -5,6 +5,7 @@ import { AssistantButton, assistantStyles as s } from '@/src/components/Assistan
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { showToast } from '@/src/components/ui/toast';
 import { Inbox, type InboxItem } from './native';
+import { archiveRequests } from './ConversationNavigation';
 
 function usePhoto(id: string, thumbnail: boolean) {
   const [photo,setPhoto] = useState<{id:string; uri:string|null}>();
@@ -19,6 +20,7 @@ function usePhoto(id: string, thumbnail: boolean) {
 }
 
 function Viewer({id, close}:{id:string; close:()=>void}) {
+  useEffect(() => archiveRequests.hold(), []);
   const {colors}=useTheme();
   const uri=usePhoto(id,false);
   const [saving,setSaving]=useState(false);
@@ -53,7 +55,9 @@ export function InboxPhoto({item}:{item:InboxItem}) {
   const {colors}=useTheme();
   const uri=usePhoto(item.id,true);
   const [open,setOpen]=useState(false);
-  if (!uri) return uri===null ? <Text style={[s.caption,{color:colors.textSecondary}]}>사진을 불러올 수 없어요.</Text> : <ActivityIndicator />;
+  if (!uri) return <View style={{height:160,justifyContent:'center',backgroundColor:colors.inputBackground}}>
+    {uri===null ? <Text style={[s.caption,{color:colors.textSecondary,textAlign:'center'}]}>사진을 불러올 수 없어요.</Text> : <ActivityIndicator />}
+  </View>;
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel="알림 사진 확대" onPress={()=>setOpen(true)}>
       <Image source={{uri}} resizeMode="contain" style={{width:'100%',height:160,backgroundColor:colors.inputBackground}} />
