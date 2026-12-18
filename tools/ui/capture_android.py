@@ -309,13 +309,29 @@ time.sleep(2)
 require_screen("화면 및 접근성")
 screenshot("03a-settings-basic-return", "appearance after returning from notification controls")
 tap("홈", bottom=True)
+
+
+def check_keyboard_entry() -> None:
+    focus_field("일정 제목")
+    for label in ("음성 입력 시작", "키보드 내리기", "오전 10시", "오후 2시"):
+        require_screen(label)
+    if find("일정 저장") is not None or exact_clickable_center(ui_tree(), "저장", APP) is None:
+        raise RuntimeError("Expected a single reachable app-bar save action with the IME open")
+
+
+if os.environ.get("GITHUB_ACTIONS") == "true" and adb("shell", "getprop", "ro.kernel.qemu").strip() == b"1":
+    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 tap("일정 빠르게 추가")
-screenshot("05-quick-entry", "native quick-entry bottom sheet")
-tap("음성 입력 화면 열기")
-screenshot("05a-voice-editor", "native voice entry editor before voice activation")
-tap("뒤로", scroll=True)
-screenshot("05b-quick-entry-return", "chooser after exiting voice editor")
-tap("텍스트로 일정 입력")
+check_keyboard_entry()
+screenshot("05-quick-entry", "direct full-screen entry with keyboard shortcuts")
+tap("키보드 내리기")
+require_screen("음성 입력 시작")
+screenshot("05a-voice-editor", "inline microphone before explicit activation")
+tap_exact("일정 입력 닫기")
+require_screen("일정 빠르게 추가")
+screenshot("05b-quick-entry-return", "return to home after closing a blank draft")
+tap("일정 빠르게 추가")
+check_keyboard_entry()
 screenshot("06-native-editor", "native text entry editor")
 
 WARNINGS: list[str] = []
@@ -327,24 +343,26 @@ if EMULATOR_TIMEZONE != "Asia/Seoul" or EMULATOR_UTC_OFFSET != "+0900":
     )
 
 try:
-    tap("직접 날짜와 시간 지정")
-    screenshot("07-native-save-preview", "branded native date/time confirmation form")
-    tap("일정 저장", scroll=True)
-    screenshot("07d-native-confirmation-invalid", "inline error after attempting to save incomplete schedule")
+    tap("키보드 내리기")
+    require_screen("시간 선택 필요")
+    screenshot("07-native-save-preview", "inline date and time settings")
+    tap("일정 저장")
+    screenshot("07d-native-confirmation-invalid", "missing time opens the Android time picker")
+    back()
     try:
-        tap("날짜 선택")
+        tap("시작 날짜")
         screenshot("08-native-date-picker", "native calendar picker")
-        adb("shell", "input", "keyevent", "4")
-        time.sleep(2)
-        tap("시간 선택")
+        back()
+        tap("시작 시간 선택 필요")
         screenshot("09-native-time-picker", "native time picker")
-        adb("shell", "input", "keyevent", "4")
-        time.sleep(2)
-        adb("shell", "input", "swipe", "360", "1200", "360", "460", "420")
-        if find("일정 저장") is None or find("입력으로 돌아가기") is None:
+        back()
+        tap("장소 · 회의 링크 · 메모 추가", scroll=True)
+        scroll_native_confirmation(ui_tree())
+        if find("일정 저장") is None or find("일정 입력 닫기") is None:
             raise RuntimeError("Native confirmation footer actions are unreachable after scrolling")
-        screenshot("07b-native-confirmation-actions", "native confirmation save action after scrolling")
-        adb("shell", "input", "swipe", "360", "440", "360", "1300", "420")
+        screenshot("07b-native-confirmation-actions", "expanded extras, header close and bottom save")
+        adb("shell", "input", "swipe", "360", "440", "360", "1400", "420")
+        time.sleep(2)
     except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         WARNINGS.append(f"Date/time picker capture: {exc}")
 except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
@@ -355,12 +373,10 @@ except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) 
 try:
     emulator_date = adb("shell", "date", "+%Y-%m-%d").decode().strip()
     tomorrow = (date.fromisoformat(emulator_date) + timedelta(days=1)).isoformat()
-    type_field("일정 제목", "UITest")
-    tap("날짜·시간 직접 입력", scroll=True)
-    type_field("날짜 (YYYY-MM-DD)", tomorrow, scroll=True)
-    type_field("시간 (HH:mm)", "09:00", scroll=True)
-    adb("shell", "input", "swipe", "360", "430", "360", "1320", "420")
-    tap("직접 입력 접기", scroll=True)
+    type_field("일정 제목", f"{tomorrow}%s09:00%sUITest")
+    require_screen("자동 인식")
+    require_screen("시작 시간 09:00")
+    require_screen("종료 시간 10:00")
     screenshot("07c-native-confirmation-populated", "real filled schedule with localized datetime summary and footer action")
     tap("일정 저장", scroll=True)
     time.sleep(10)
@@ -437,13 +453,14 @@ except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired, 
     WARNINGS.append(f"Dark schedule detail capture: {exc}")
 tap("홈", bottom=True)
 tap("일정 빠르게 추가")
-screenshot("11-quick-entry-dark", "branded native chooser with explicit dark app theme")
-assert_dark_surface("11-quick-entry-dark", 100, 1000)
-assert_native_mono_surface("11-quick-entry-dark", 100, 1000)
-tap("텍스트로 일정 입력")
-screenshot("12-native-editor-dark", "native editor with explicit dark app theme")
-assert_dark_surface("12-native-editor-dark", 100, 500)
-assert_native_mono_surface("12-native-editor-dark", 100, 300)
+check_keyboard_entry()
+screenshot("11-quick-entry-dark", "dark full-screen editor with keyboard")
+assert_dark_surface("11-quick-entry-dark", 10, 90)
+assert_native_mono_surface("11-quick-entry-dark", 10, 90)
+tap("키보드 내리기")
+screenshot("12-native-editor-dark", "expanded dark editor with inline controls")
+assert_dark_surface("12-native-editor-dark", 10, 90)
+assert_native_mono_surface("12-native-editor-dark", 10, 90)
 
 (OUT / "capture-manifest.json").write_text(
     json.dumps(
@@ -488,24 +505,25 @@ try:
     if find("일정 빠르게 추가") is None:
         raise RuntimeError("Compact home was not restored before quick-entry capture")
     tap("일정 빠르게 추가")
-    screenshot("15-compact-chooser", "bottom-sheet chooser on compact portrait screen")
-    tap("텍스트로 일정 입력")
-    screenshot("16-compact-editor", "editor on compact portrait screen")
-    tap("직접 날짜와 시간 지정", scroll=True)
-    screenshot("17-compact-confirmation", "confirmation form on compact portrait screen")
+    check_keyboard_entry()
+    screenshot("15-compact-chooser", "compact full-screen entry with microphone")
+    tap("오후 2시")
+    require_screen("시작 시간 14:00")
+    screenshot("16-compact-editor", "compact keyboard preset assigned")
+    tap("키보드 내리기")
+    require_screen("종료 시간 15:00")
+    screenshot("17-compact-confirmation", "details on compact portrait screen")
+    tap("장소 · 회의 링크 · 메모 추가", scroll=True)
     scroll_native_confirmation(ui_tree())
-    if find("일정 저장") is None or find("입력으로 돌아가기") is None:
+    if find("일정 저장") is None or find("일정 입력 닫기") is None:
         raise RuntimeError("Compact confirmation footer actions are unreachable after scrolling")
     screenshot("17b-compact-confirmation-actions", "native save button accessible on narrow screen")
-    tap_exact("날짜·시간 직접 입력", scroll_native=True)
-    date_label, edit_class = "날짜 (YYYY-MM-DD)", "android.widget.EditText"
-    tap_exact(date_label, class_name=edit_class, scroll_native=True)
-    if exact_clickable_center(ui_tree(), date_label, APP, class_name=edit_class, focused=True) is None:
-        raise RuntimeError("Compact start-date editor did not retain focus")
-    if find("일정 저장") is None or find("입력으로 돌아가기") is None:
-        raise RuntimeError("Compact confirmation footer is obscured while the keyboard is open")
-    screenshot("17c-compact-confirmation-keyboard", "compact confirmation with focused ISO editor and visible fixed footer")
-    adb("shell", "input", "keyevent", "4")
+    focus_field("장소", scroll=True)
+    require_screen("키보드 내리기")
+    if find("일정 저장") is not None or exact_clickable_center(ui_tree(), "저장", APP) is None:
+        raise RuntimeError("Compact keyboard mode must keep only the header save action")
+    screenshot("17c-compact-confirmation-keyboard", "focused optional field and single top action")
+    back()
 except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError) as exc:
     WARNINGS.append(f"Compact-screen capture: {exc}")
 finally:
@@ -606,13 +624,15 @@ try:
     screenshot("20c-large-font-settings", "130% font scale: settings")
     tap("홈", bottom=True)
     tap("일정 빠르게 추가")
-    screenshot("20d-large-font-chooser", "130% font scale: native input chooser")
-    tap("텍스트로 일정 입력")
-    screenshot("20e-large-font-editor", "130% font scale: native text editor")
-    tap("직접 날짜와 시간 지정", scroll=True)
-    if find("일정 저장") is None or find("입력으로 돌아가기") is None:
-        raise RuntimeError("130% font confirmation footer buttons are unreachable")
-    screenshot("20f-large-font-confirmation", "130% font scale: Korean date picker first, fixed back/save footer")
+    check_keyboard_entry()
+    screenshot("20d-large-font-chooser", "130% font scale: direct entry and inline microphone")
+    tap("오전 10시")
+    require_screen("시작 시간 10:00")
+    screenshot("20e-large-font-editor", "130% font scale: keyboard shortcut selected")
+    tap("키보드 내리기")
+    if find("일정 저장") is None or find("일정 입력 닫기") is None:
+        raise RuntimeError("130% font confirmation actions are unreachable")
+    screenshot("20f-large-font-confirmation", "130% font scale: inline date and time and fixed save")
 except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
     WARNINGS.append(f"130% Android font-scale QA: {exc}")
 finally:
@@ -638,10 +658,11 @@ try:
     screenshot("21c-tablet-settings", "1440x2160 tablet-class viewport: settings")
     tap("홈", bottom=True)
     tap("일정 빠르게 추가")
-    screenshot("21d-tablet-chooser", "1440x2160 tablet-class viewport: native chooser")
-    tap("텍스트로 일정 입력")
-    screenshot("21e-tablet-editor", "1440x2160 tablet-class viewport: native editor")
-    type_field("일정 내용", "FoldResizeQA")
+    check_keyboard_entry()
+    screenshot("21d-tablet-chooser", "1440x2160 tablet-class viewport: input and toolbar")
+    tap("키보드 내리기")
+    screenshot("21e-tablet-editor", "1440x2160 tablet-class viewport: full editor")
+    type_field("일정 제목", "FoldResizeQA")
     if find("FoldResizeQA", class_name="android.widget.EditText") is None:
         raise RuntimeError("Could not enter disposable resize-test text")
     screenshot("24b-resize-wide-draft", "wide native text editor with unsaved synthetic draft")
@@ -650,8 +671,8 @@ try:
     time.sleep(6)
     if find("FoldResizeQA", class_name="android.widget.EditText") is None:
         raise RuntimeError("Unsaved native draft was lost after same-density resize")
-    if find("내용 확인") is None or find("뒤로") is None:
-        raise RuntimeError("Native footer actions are unreachable after resize")
+    if find("일정 저장") is None or find("일정 입력 닫기") is None:
+        raise RuntimeError("Native actions are unreachable after resize")
     screenshot("24c-resize-narrow-draft", "narrow viewport after live resize; same unsaved text and footer")
     QA_PROFILES["resized_viewport"]["draft_preserved"] = True
 except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
@@ -695,13 +716,11 @@ try:
     for sample in (1, 2, 3):
         fixture = device_clock + timedelta(minutes=fixture_gap * sample)
         tap("일정 빠르게 추가")
-        tap("텍스트로 일정 입력")
-        tap("직접 날짜와 시간 지정", scroll=True)
-        type_field("일정 제목", f"TodayQA{sample}")
-        tap("날짜·시간 직접 입력", scroll=True)
-        type_field("날짜 (YYYY-MM-DD)", fixture.strftime("%Y-%m-%d"), scroll=True)
-        type_field("시간 (HH:mm)", fixture.strftime("%H:%M"), scroll=True)
-        tap("일정 저장", scroll=True)
+        type_field("일정 제목", fixture.strftime("%Y-%m-%d") + "%s" + fixture.strftime("%H:%M") + f"%sTodayQA{sample}")
+        require_screen("자동 인식")
+        tap("일정 저장")
+        if find("그대로 저장") is not None:
+            tap("그대로 저장")
         time.sleep(4)
         return_from_native_save()
         if sample == 1:

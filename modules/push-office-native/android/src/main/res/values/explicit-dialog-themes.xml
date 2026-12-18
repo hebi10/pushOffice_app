@@ -1,4 +1,16 @@
 <resources>
+  <style name="PushOfficeEntryLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:colorAccent">#23262B</item>
+    <item name="android:windowBackground">#F5F6F8</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+  </style>
+  <style name="PushOfficeEntryDark" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:colorAccent">#E7E9EC</item>
+    <item name="android:windowBackground">#121416</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+  </style>
   <style name="PushOfficeDialogLight" parent="@android:style/Theme.Material.Light.Dialog.NoActionBar">
     <item name="android:colorAccent">#23262B</item>
     <item name="android:windowIsTranslucent">true</item>

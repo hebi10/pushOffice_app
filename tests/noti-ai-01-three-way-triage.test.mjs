@@ -61,13 +61,20 @@ test('NOTI-AI-01 exposes three-way decisions and never fills a missing date/time
 });
 
 test('NOTI-AI-01 requires manual review for incomplete candidates and preserves safe schedule save', () => {
+  const form = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryForm.kt');
   assert.match(activity, /val date = suggestion\.startAt\?\.let/);
-  assert.match(activity, /suggestion\.triage == "needs_confirmation"/);
-  assert.match(activity, /"날짜·시간이 확정되지 않은 알림입니다/);
-  assert.match(activity, /val dateField=field\("날짜 \(YYYY-MM-DD\)"/);
-  assert.match(activity, /val timeField=field\("시간 \(HH:mm\)"/);
+  assert.match(activity, /entry\.chooseDate = suggestion\.triage == "needs_confirmation" \|\| date == null/);
+  assert.match(activity, /날짜와 시간을 직접 선택해 주세요/);
+  assert.match(activity, /entry\.draft\.seed\(entry\.input, if \(entry\.chooseDate\) null else date/);
+  assert.match(form, /if \(state\.chooseDate\) "날짜 선택 필요"/);
+  assert.match(form, /state\.chooseDate = false\s+draft\.pickDate\(chosen\)/);
+  assert.match(activity, /if \(entry\.chooseDate\) \{ form\.pickDate\(false\); return \}/);
+  assert.match(activity, /!model\.allDay && model\.time == null\) \{ form\.pickTime\(false\); return \}/);
   assert.match(activity, /ScheduleTime\.validate\(draft,now\)/);
   assert.match(activity, /ScheduleSerial\.withLock/);
+  assert.match(activity, /require\(NotificationSuggestionStore\.get\(this, suggestionId\) != null\)/);
+  assert.match(activity, /row\.title == draft\.title && row\.startAt == draft\.startAt/);
+  assert.match(activity, /require\(!duplicate\)[\s\S]*ScheduleRuntime\.save[\s\S]*NotificationSuggestionStore\.dismiss/);
   assert.match(activity, /ScheduleRuntime\.save\(this,draft\)/);
   assert.match(activity, /if \(suggestionId != null\) NotificationSuggestionStore\.dismiss\(this, suggestionId\)/);
   assert.match(settings, /reviewSuggestion\(item\.id\)/);

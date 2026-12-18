@@ -20,11 +20,18 @@ test('FUNC-12-02 calendar sends the currently selected YYYY-MM-DD, not a timezon
 
 test('native preview retains explicit dates, does not invent time or bypass user save', () => {
   const source = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt');
+  const draft = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryDraft.kt');
+  const form = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryForm.kt');
   const parser = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ScheduleParser.kt');
-  assert.match(source, /ScheduleParser\.parse\(source,ZonedDateTime\.now\(zone\),calendarDate\)/);
-  assert.match(source, /preferredDate\?\.toString\(\)\.orEmpty\(\)/);
-  assert.match(source, /timeField=field\("시간 \(HH:mm\)".*dateTime\?\.toLocalTime\(\).*\.orEmpty\(\)/);
-  assert.match(source, /!ScheduleParser\.mentionsDate\(source\)/);
+  assert.match(source, /QuickEntryDraft\(calendarDate, ZonedDateTime\.now\(zone\)\)/);
+  assert.match(form, /draft\.input\(it, ZonedDateTime\.now\(zone\)\)/);
+  assert.match(draft, /fallback = calendarDate \?: now\.toLocalDate\(\)/);
+  assert.match(draft, /ScheduleParser\.parse\(text, reference, date\)/);
+  assert.match(draft, /pickedDate \?: start\?\.toLocalDate\(\) \?: terms\.date \?: fallback/);
+  assert.match(draft, /requireNotNull\(time\)/);
+  assert.match(form, /startTime\.text = clock\?\.format\(timeFormat\) \?: "시간 선택 필요"/);
+  assert.match(source, /!model\.allDay && model\.time == null\) \{ form\.pickTime\(false\); return \}/);
+  assert.doesNotMatch(draft + form, /ScheduleRuntime\.save/);
   assert.match(source, /ScheduleRuntime\.save\(this,draft\)/);
   assert.match(parser, /if\(date == null\) date = calendarDate/);
   assert.match(parser, /fun mentionsDate\(text: String\)/);

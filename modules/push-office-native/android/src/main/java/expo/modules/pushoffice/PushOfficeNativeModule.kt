@@ -128,7 +128,7 @@ class PushOfficeNativeModule : Module() {
       val activity=appContext.currentActivity
       if(activity==null) promise.reject("NO_ACTIVITY","앱 화면에서 빠른 입력을 열어 주세요.",null)
       else activity.runOnUiThread {
-        try { activity.startActivity(Intent(activity,QuickEntryActivity::class.java)); promise.resolve(null) }
+        try { activity.startActivity(Intent(activity,QuickEntryActivity::class.java).putExtra("entryMode","text")); promise.resolve(null) }
         catch(e: Exception) { promise.reject("OPEN_ENTRY",e.message,e) }
       }
     }

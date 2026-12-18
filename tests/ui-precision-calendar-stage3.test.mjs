@@ -4,26 +4,25 @@ import test from 'node:test';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const calendar = read('app/(tabs)/calendar.tsx');
-const intro = read('src/components/ui/ScreenIntro.tsx');
-const card = read('src/components/AssistantUI.tsx');
 const item = read('src/components/ScheduleItem.tsx');
 
-test('precision stage 3 uses a compact calendar intro without changing other screens', () => {
-  assert.match(calendar, /<ScreenIntro title="달력" compact \/>/);
-  assert.doesNotMatch(calendar, /eyebrow="날짜별 일정"/);
-  assert.doesNotMatch(calendar, /artwork=\{require\(/);
-  assert.match(intro, /compact = false/);
-  assert.match(intro, /compact && styles\.compactContainer/);
-  assert.match(intro, /compact && styles\.compactTitle/);
-  assert.match(intro, /artwork && !compact && !isDark/);
-  assert.match(intro, /minHeight: 48/);
+test('calendar actions share the existing safe header, leaving the calendar first in the scroll view', () => {
+  assert.doesNotMatch(calendar, /ScreenIntro|eyebrow="날짜별 일정"/);
+  assert.match(calendar, /headerRight:/);
+  assert.match(calendar, /월간 일정/);
+  assert.match(calendar, /주간 일정/);
+  assert.match(calendar, /이전 달/);
+  assert.match(calendar, /다음 달/);
+  assert.match(calendar, /retainSelectedDayInMonth\(selected/);
+  assert.match(calendar, /header: \{ display: 'none' \}/);
+  assert.match(calendar, /minHeight: uiSizes\.touchMinHeight/);
 });
 
 test('precision stage 3 reduces calendar week gaps while preserving month/date navigation', () => {
   assert.match(calendar, /stylesheet\.calendar\.main/);
   assert.match(calendar, /marginTop: 1, marginBottom: 1/);
   assert.match(calendar, /dayTextAtIndex0: \{ color: colors\.danger \}/);
-  assert.match(calendar, /dayTextAtIndex6: \{ color: colors\.primary \}/);
+  assert.match(calendar, /dayTextAtIndex6: \{ color: colors\.brandAccent \}/);
   assert.match(calendar, /stylesheet\.calendar\.header/);
   assert.match(calendar, /theme=\{calendarTheme\}/);
   assert.match(calendar, /enableSwipeMonths/);
@@ -39,6 +38,8 @@ test('precision stage 3 keeps genuine source dots, count, selection and theme co
   assert.match(calendar, /selectedDotColor: key === 'google' \? '#649BFF' : colors\.onPrimary/);
   assert.match(calendar, /markingType="multi-dot"/);
   assert.match(calendar, /selectedColor: colors\.primary/);
+  assert.match(calendar, /date === selected \? '선택됨, '/);
+  assert.match(calendar, /textDayFontSize: Math\.round\(15 \* gridScale\)/);
   assert.match(calendar, /styles\.selectionSummary/);
   assert.match(calendar, /accessibilityLabel=\{selectedLabel \+ ', 일정 ' \+ summary\}/);
   assert.match(calendar, /일정 \{summary\}/);
@@ -46,10 +47,10 @@ test('precision stage 3 keeps genuine source dots, count, selection and theme co
 });
 
 test('precision stage 3 flattens only the agenda wrapper and keeps agenda cards readable', () => {
-  assert.match(calendar, /title="해당 날짜의 일정" icon="list-outline" flat/);
-  assert.match(card, /flat = false/);
-  assert.match(card, /flat && styles\.flatCard/);
-  assert.match(card, /backgroundColor: flat \? colors\.background : colors\.surface/);
+  assert.doesNotMatch(calendar, /<AssistantCard/);
+  assert.match(calendar, /styles\.agendaSection/);
+  assert.match(calendar, /GoogleEventRow/);
+  assert.match(read('src/features/google/index.tsx'), /Google 캘린더 · 읽기 전용/);
   assert.match(calendar, /items\.map\(item =>/);
   assert.match(calendar, /\.sort\(\(a, b\) => a\.startAt\.toMillis\(\) - b\.startAt\.toMillis\(\)\)/);
   assert.match(item, /calendarContainer: \{ minHeight: 68, gap: uiSpacing\.xs, paddingVertical: uiSpacing\.sm \}/);
@@ -61,7 +62,7 @@ test('precision stage 3 flattens only the agenda wrapper and keeps agenda cards 
 });
 
 test('precision stage 3 retains quick entry and distinct loading, error and empty states', () => {
-  assert.match(calendar, /label="빠른 일정 입력"/);
+  assert.match(calendar, /accessibilityLabel="일정 추가"/);
   assert.match(calendar, /PushOfficeNative\.openQuickEntryForDate\(selected\)/);
   assert.match(calendar, /schedules\.isLoading/);
   assert.match(calendar, /schedules\.isError/);

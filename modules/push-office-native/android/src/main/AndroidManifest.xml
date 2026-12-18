@@ -11,7 +11,7 @@
     </intent>
   </queries>
   <application>
-    <activity android:name=".QuickEntryActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:theme="@style/PushOfficeDialog" android:windowSoftInputMode="adjustResize" />
+    <activity android:name=".QuickEntryActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:theme="@style/PushOfficeEntryLight" android:windowSoftInputMode="adjustResize" />
     <activity android:name=".ShareTextActivity" android:exported="true" android:label="Push Office 일정 입력"
       android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true" android:noHistory="true">
       <intent-filter>

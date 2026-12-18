@@ -20,14 +20,19 @@ test('adaptive calendar panels and native editor retain existing route and save 
   const calendar=read('app/(tabs)/calendar.tsx');
   const home=read('app/(tabs)/index.tsx');
   const native=read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt');
+  const form=read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryForm.kt');
   const manifest=read('modules/push-office-native/android/src/main/AndroidManifest.xml');
   assert.match(calendar,/layout\.twoPane && styles\.calendarPanelsWide/);
   assert.match(calendar,/panelsTop\.current \+ agendaTop\.current/);
   assert.match(calendar,/openQuickEntryForDate\(selected\)/);
   assert.match(home,/FlatList/);
   assert.match(native,/override fun onConfigurationChanged/);
-  assert.match(native,/root\.requestLayout\(\)/);
-  assert.match(native,/IME_FLAG_NO_EXTRACT_UI/);
+  assert.match(native,/if \(::form\.isInitialized\) window\.decorView\.requestApplyInsets\(\)/);
+  assert.match(form,/ViewCompat\.setOnApplyWindowInsetsListener\(frame\)/);
+  assert.match(form,/maxOf\(system\.bottom, keyboard\.bottom\)/);
+  assert.match(form,/layoutForKeyboard\(insets\.isVisible\(WindowInsetsCompat\.Type\.ime\(\)\)\)/);
+  assert.match(form,/IME_FLAG_NO_EXTRACT_UI/);
+  assert.match(manifest,/QuickEntryActivity"[^>]*android:windowSoftInputMode="adjustResize"/);
   assert.match(manifest,/QuickEntryActivity" android:exported="false" android:configChanges="orientation\|screenSize\|smallestScreenSize\|screenLayout\|keyboardHidden"/);
   assert.equal(JSON.parse(read('app.json')).expo.orientation,'default');
   for(const name of ['24a-wide-calendar-week','24b-resize-wide-draft','24c-resize-narrow-draft']){

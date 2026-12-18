@@ -26,8 +26,15 @@ test('both widget layouts have day and night palette references', () => {
   }
 });
 
-test('all retained app routes use the same heading or dialog components', () => {
-  for (const page of ['calendar', 'my', 'settings']) {
+test('calendar keeps the shared app bar and exposes the selected period as its heading', () => {
+  assert.match(source('app/(tabs)/_layout.tsx'), /headerTitle: \(\) => <AppBrandHeader \/>/);
+  const calendar = source('app/(tabs)/calendar.tsx');
+  assert.match(calendar, /styles\.toolbar[\s\S]*?accessibilityRole="header"[^>]*>\{period\}<\/Text>/);
+  assert.doesNotMatch(calendar, /<ScreenIntro/);
+});
+
+test('account, settings and detail screens retain shared headers and dialogs', () => {
+  for (const page of ['my', 'settings']) {
     const route = source(`app/(tabs)/${page}.tsx`);
     assert.match(route, /ScreenIntro/);
   }
@@ -44,8 +51,11 @@ test('native quick-entry follows explicit app theme without altering reminder st
   const editor = source('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt');
   const settings = source('src/features/storage/nativeSettings.ts');
   assert.match(module, /AsyncFunction\("setUiTheme"\)/);
-  assert.match(editor, /"dark" -> setTheme\(R\.style\.PushOfficeDialogDark\)/);
-  assert.match(editor, /"light" -> setTheme\(R\.style\.PushOfficeDialogLight\)/);
+  assert.match(editor, /getString\("themeMode","system"\)/);
+  assert.match(editor, /"dark" -> true[\s\S]*?"light" -> false[\s\S]*?Configuration\.UI_MODE_NIGHT_YES/);
+  assert.match(editor, /setTheme\(if \(isDark\) R\.style\.PushOfficeEntryDark else R\.style\.PushOfficeEntryLight\)/);
+  assert.match(editor, /isAppearanceLightStatusBars = !isDark/);
+  assert.match(editor, /isAppearanceLightNavigationBars = !isDark/);
   assert.match(settings, /PushOfficeNative\.setUiTheme\(settings\.themeMode\)/);
 });
 

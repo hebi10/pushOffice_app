@@ -69,6 +69,7 @@ test('UI and native persistence preserve explicit categories and use unexpanded 
   const calendar=read('app/(tabs)/calendar.tsx');
   const detail=read('app/schedule/[id].tsx');
   const native=read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt');
+  const form=read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryForm.kt');
   const store=read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ScheduleStore.kt');
   assert.match(search, /<FlatList/);
   assert.match(search, /useSchedules\(\)/);
@@ -79,8 +80,10 @@ test('UI and native persistence preserve explicit categories and use unexpanded 
   assert.doesNotMatch(search, /projectOccurrences|\bfetch\s*\(|\baxios\b|\baiParse\b/);
   assert.match(calendar, /router\.push\('\/schedule-search'\)/);
   assert.match(detail, /category: normalizeScheduleCategory\(category\)/);
-  assert.match(native, /categorySpinner\.selectedItemPosition/);
-  assert.match(native, /category=category/);
+  assert.match(form, /state\.category = categories\[categoryChoice\.selectedItemPosition\]\.first/);
+  assert.match(native, /form\.syncCategory\(\)[\s\S]*ScheduleCategory\.validate\(entry\.category\)/);
+  assert.match(native, /next\.category = record\.category/);
+  assert.match(native, /category = category/);
   assert.match(store, /"push_office_local\.db", null, 8/);
   assert.match(store, /ALTER TABLE schedules ADD COLUMN originId TEXT/);
   assert.match(store, /ALTER TABLE schedules ADD COLUMN originAt INTEGER/);

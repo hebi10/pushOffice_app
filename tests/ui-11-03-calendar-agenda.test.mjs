@@ -6,13 +6,21 @@ const source = readFileSync(new URL('../app/(tabs)/calendar.tsx', import.meta.ur
 const row = readFileSync(new URL('../src/components/ScheduleItem.tsx', import.meta.url), 'utf8');
 
 test('UI-11-03 keeps month, selected-day summary, action and agenda in order', () => {
-  const order = ['<Calendar', 'styles.selectionSummary', 'label="빠른 일정 입력"', 'title="해당 날짜의 일정"'];
+  const order = ['styles.calendarSurface', 'styles.toolbar', 'styles.modeRow', 'onPress={goToday}',
+    '<Calendar', 'styles.selectionSummary', 'accessibilityLabel="일정 추가"', 'items.map(item =>'];
   const positions = order.map(value => source.indexOf(value));
   assert.ok(positions.every(p => p >= 0));
   assert.ok(positions.every((p, i) => i === 0 || p > positions[i - 1]));
   assert.match(source, /styles\.selectionPanel/);
   assert.match(source, /styles\.agendaSection/);
   assert.match(source, /날짜를 선택해 일정을 확인하세요/);
+  assert.doesNotMatch(source, /빠른 일정 입력|해당 날짜의 일정|firstTime/);
+  assert.match(source, /navigation\.setOptions\(\{[\s\S]*headerRight/);
+  assert.match(source, /accessibilityLabel="전체 일정 검색"/);
+  assert.match(source, /router\.navigate\('\/\(tabs\)\/my'\)/);
+  assert.match(source, /toolbar: \{[^}]+flexWrap: 'wrap'/);
+  assert.match(source, /calendarSource=/);
+  assert.match(row, /calendar && calendarSource/);
 });
 
 test('UI-11-03 preserves genuine date selection, count, multi-dot and schedule navigation', () => {

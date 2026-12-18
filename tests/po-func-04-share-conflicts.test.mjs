@@ -12,15 +12,21 @@ test('share is opt-in bounded text only and no exported direct schedule editor',
   assert.match(share,/MAX_LENGTH = 4096/);
   assert.match(share,/intent\.getCharSequenceExtra\(Intent\.EXTRA_TEXT\)/);
   assert.doesNotMatch(share,/EXTRA_STREAM|openInputStream|grantUriPermission|ScheduleRuntime\.save/);
-  assert.match(quick,/"sharedText" ->/);
-  assert.match(quick,/transcript\.setText\(shared\)/);
+  const shared = quick.slice(quick.indexOf('"sharedText" ->'), quick.indexOf('"voice" ->'));
+  assert.match(shared,/SharedScheduleText\.accept\(Intent\.ACTION_SEND, "text\/plain"/);
+  assert.match(shared,/entry\.input = shared/);
+  assert.match(shared,/entry\.draft\.input\(shared, ZonedDateTime\.now\(zone\)\)/);
+  assert.match(shared,/display\(entry, false\)/);
+  assert.doesNotMatch(shared,/ScheduleRuntime\.save|persistDraft\(\)|beginSpeech\(/);
+  assert.match(read(root+'QuickEntryForm.kt'),/transcript = input\("일정 제목", state\.input,/);
 });
 test('local conflict preview precedes user-approved save in all active edit flows',()=>{
   const quick=read(root+'QuickEntryActivity.kt');
   const detail=read('app/schedule/[id].tsx'),occ=read('app/schedule-occurrence.tsx');
   const engine=read(root+'ScheduleConflicts.kt');
   assert.match(quick,/ScheduleConflicts\.find\(draft/);
-  assert.match(quick,/setPositiveButton\("그대로 저장"\)/);
+  assert.match(quick,/if \(overlaps\.isEmpty\(\)\) persistDraft\(\)\s+else/);
+  assert.match(quick,/setPositiveButton\("그대로 저장"\) \{ _, _ -> persistDraft\(\) \}/);
   assert.match(detail,/PushOfficeNative\.checkScheduleConflicts/);
   assert.match(occ,/PushOfficeNative\.checkScheduleConflicts/);
   assert.match(detail,/confirmAction\('겹치는 일정 확인'/);

@@ -22,15 +22,17 @@ test('UI-12-03 retains the selected day and clamps safely on 5/6-week short mont
 test('UI-12-03 connects the selected-day summary to the calendar without another card', () => {
   assert.ok(calendar.includes('setSelected(previous => retainSelectedDayInMonth(previous, date.year, date.month))'));
   assert.ok(calendar.includes('onDayPress={date => setSelected(date.dateString)}'));
-  assert.ok(calendar.includes('style={[styles.selectionPanel, { backgroundColor: colors.inputBackground }, layout.narrow && styles.selectionStack]}'));
+  assert.ok(calendar.includes('style={styles.selectionPanel}'));
   assert.ok(calendar.includes('style={styles.selectionSummary}'));
   assert.ok(calendar.indexOf('styles.selectionPanel') > calendar.indexOf('<Calendar'));
   assert.ok(calendar.includes('accessibilityRole="summary"'));
   assert.ok(calendar.includes("accessibilityLabel={selectedLabel + ', 일정 ' + summary}"));
-  assert.ok(calendar.includes('numberOfLines={1}>{selectedLabel}</Text>'));
-  assert.ok(calendar.includes('기기 일정은 기본색, Google 일정은 파란색 점으로 표시합니다'));
+  assert.doesNotMatch(calendar, /numberOfLines=\{1\}>\{selectedLabel\}/);
+  assert.match(calendar, /selectionSummary: \{[\s\S]*?flexWrap: 'wrap'/);
+  assert.ok(calendar.includes('기기 일정</Text>'));
+  assert.ok(calendar.includes('Google 일정</Text>'));
   assert.ok(calendar.includes('날짜 아래 점은 일정 출처를 표시합니다.'));
-  assert.ok(calendar.includes('paddingBottom: 0'));
+  assert.ok(calendar.includes('styles.legendDot'));
 });
 
 test('UI-12-03 keeps the selected date in view when jumping to its agenda', () => {
@@ -56,11 +58,11 @@ test('UI-12-03 keeps all genuine schedule states, month query and native entry w
     'selectedDotColor: key ===',
     'colors.danger',
     "dayTextAtIndex0: { color: colors.danger }",
-    'dayTextAtIndex6: { color: colors.primary }',
+    'dayTextAtIndex6: { color: colors.brandAccent }',
     '.sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis())',
-    'label="빠른 일정 입력"',
+    'accessibilityLabel="일정 추가"',
     'PushOfficeNative.openQuickEntryForDate(selected)',
-    'title="해당 날짜의 일정" icon="list-outline" flat',
+    'styles.agendaSection',
     'variant="calendar"',
     'schedules.isLoading',
     'schedules.isError',

@@ -9,6 +9,8 @@ test('PO-AI-01 shares production grammar, fails closed and retains explicit revi
   const parser = read(root + 'ScheduleParser.kt');
   const policy = read(root + 'NotificationIntentPolicy.kt');
   const entry = read(root + 'QuickEntryActivity.kt');
+  const draft = read(root + 'QuickEntryDraft.kt');
+  const form = read(root + 'QuickEntryForm.kt');
   const runner = read(root + 'AiModelRunner.kt');
   const nano = read(root + 'NanoClient.kt');
   const time = read(root + 'AiScheduleTime.kt');
@@ -17,8 +19,14 @@ test('PO-AI-01 shares production grammar, fails closed and retains explicit revi
   assert.match(parser, /ScheduleLanguage\.resolveTime\(time\)/);
   assert.match(policy, /ScheduleLanguage\.isChange\(combined\)/);
   assert.match(policy, /ScheduleParser\.parse\(source, now\)/);
-  assert.doesNotMatch(entry, /AiModelRunner|NanoClient/);
-  assert.match(entry, /parsed\.error != null && ScheduleLanguage\.isChange\(source\)/);
+  assert.doesNotMatch(entry + draft + form, /AiModelRunner|NanoClient/);
+  assert.match(parser, /if \(ScheduleLanguage\.isChange\(source\)\) return ParsedSchedule\(error=[\s\S]*onTerms\?\.invoke/);
+  assert.match(draft, /val parsed = ScheduleParser\.parse\(text, reference, date\) \{ pending = it \}/);
+  assert.match(draft, /if \(terms == null\) \{\s+error = parsed\.error/);
+  assert.match(draft, /error\?\.let \{ throw IllegalArgumentException\(it\) \}/);
+  assert.match(entry, /model\.shiftMinutes\?\.let \{ shift\(entry, it\); return \}/);
+  assert.match(entry, /showBrandedDialog\("변경할 일정을 선택해 주세요"/);
+  assert.match(entry, /model\.bounds\(formZone\)[\s\S]*ScheduleTime\.validate\(draft,now\)/);
   assert.match(entry, /ScheduleRuntime\.save\(this,draft\)/);
   assert.match(runner, /ground\.error == null && ground\.start != null && ground\.shiftMinutes == null/);
   assert.match(nano, /ground\.error == null && ground\.start != null && ground\.shiftMinutes == null/);

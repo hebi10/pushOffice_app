@@ -12,8 +12,8 @@ test('PO-UI-05 keeps calendar first, selected-date summary, quick entry, then ag
   const indices = [
     calendar.indexOf('<Calendar'),
     calendar.indexOf('styles.selectionSummary'),
-    calendar.indexOf('label="빠른 일정 입력"'),
-    calendar.indexOf('title="해당 날짜의 일정"'),
+    calendar.indexOf('accessibilityLabel="일정 추가"'),
+    calendar.indexOf('items.map(item =>'),
   ];
   assert.ok(indices.every(x => x >= 0), 'Missing calendar stage section');
   assert.ok(indices.every((x, i) => i === 0 || x > indices[i - 1]), 'Calendar hierarchy has changed');
@@ -39,7 +39,7 @@ test('PO-UI-05 markers display distinct device and Google dots using the same oc
 
 test('PO-UI-05 selected day does not confuse loading, errors, empty and real occurrences', () => {
   assert.match(calendar, /item\.startAt\.toDate\(\)/);
-  assert.match(calendar, /=== selected/);
+  assert.match(calendar, /dates\.get\(selected\)/);
   assert.match(calendar, /schedules\.isLoading/);
   assert.match(calendar, /schedules\.isError/);
   assert.match(calendar, /items\.length/);

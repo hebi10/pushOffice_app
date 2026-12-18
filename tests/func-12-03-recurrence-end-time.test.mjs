@@ -66,16 +66,23 @@ test('schedule type, backups, UI and native form include all five recurrence val
   const backup = read('src/features/storage/localBackupCodec.mjs');
   const detail = read('app/schedule/[id].tsx');
   const native = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryActivity.kt');
-  for (const entry of ['daily', 'weekly']) {
+  const form = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryForm.kt');
+  const draft = read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/QuickEntryDraft.kt');
+  for (const entry of ['none', 'daily', 'weekly', 'monthly', 'yearly']) {
     assert.ok(types.includes("'" + entry + "'"));
     assert.ok(bridge.includes("'" + entry + "'"));
     assert.ok(backup.includes("'" + entry + "'"));
     assert.ok(detail.includes("'" + entry + "'"));
-    assert.ok(native.includes('"' + entry + '"'));
+    assert.ok(form.includes('"' + entry + '"'));
   }
-  assert.match(native, /종료 시간 지정/);
-  assert.match(native, /종료 날짜 선택/);
-  assert.match(native, /종료 시간 선택/);
-  assert.match(native, /endAt == null \|\| endAt > start/);
+  assert.match(form, /draft\.pickRepeat\(repeats\[position\]\)/);
+  assert.match(form, /endDate = action\(""\) \{ pickDate\(true\) \}/);
+  assert.match(form, /endTime = action\(""\) \{ pickTime\(true\) \}/);
+  assert.match(form, /draft\.pickEndDate\(chosen\)/);
+  assert.match(form, /draft\.pickEndTime\(selected\)/);
+  assert.match(draft, /require\(end == null \|\| end\.isAfter\(start\)\)/);
+  assert.match(native, /val \(start, endAt\) = model\.bounds\(formZone\)/);
+  assert.match(native, /endAt = endAt, isAllDay = model\.allDay/);
+  assert.match(native, /repeatType = model\.repeatType/);
   assert.match(native, /ScheduleRuntime\.save\(this,draft\)/);
 });
