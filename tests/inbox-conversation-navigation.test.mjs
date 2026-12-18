@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  archiveRoot, archiveRequest, changeArchive, openArchiveGroup, archiveBack,
+  archiveRoot, archiveRequest, changeArchive, openArchiveGroup, archiveBack, syncGroupingPreference,
 } from '../src/features/inbox/ConversationNavigation.ts';
 
 const kakao = { packageName: 'com.kakao.talk', sourceApp: '카카오톡' };
@@ -20,11 +20,37 @@ test('room view depends on the package or discovered rooms and respects the grou
     const screen = openArchiveGroup(home, app, hasRooms, enabled);
     const request = archiveRequest(screen);
     assert.equal(request.mode, expected);
+    assert.equal(screen.app.canGroup, app !== other || hasRooms);
     assert.equal(request.source, app.packageName);
     assert.equal(request.room, null);
     assert.equal(request.page, 1);
     assert.deepEqual(archiveBack(screen), home);
   }
+});
+
+test('turning grouping off keeps both tabs and returns from a name group to the same app', () => {
+  for (const app of [kakao, instagram, other]) {
+    const rooms = openArchiveGroup(home, app, app === other, true);
+    const sender = openArchiveGroup(rooms, { ...app, roomKey: 'name:abc', roomName: '이하늘' }, false, true);
+    const photos = changeArchive(sender, { photos: true, search: '사진' });
+    assert.equal(archiveRequest(photos).room, 'name:abc');
+    assert.equal(photos.room.name, '이하늘');
+    const disabled = syncGroupingPreference(photos, false);
+    assert.equal(disabled.app.canGroup, true);
+    assert.deepEqual(archiveRequest(disabled), {
+      mode: 'items', source: app.packageName, room: null, search: '', photos: false, page: 1, size: 30,
+    });
+    assert.equal(archiveBack(disabled), home);
+    assert.deepEqual(syncGroupingPreference(disabled, true), rooms);
+  }
+});
+
+test('refreshing without changing preferences preserves All, search and paging', () => {
+  const rooms = openArchiveGroup(home, instagram, false, true);
+  const all = { ...changeArchive(rooms, { view: 'items', search: '새벽' }), page: 5 };
+  assert.equal(syncGroupingPreference(all, true), all);
+  const ordinary = openArchiveGroup(home, other, false, true);
+  assert.equal(syncGroupingPreference(ordinary, false), ordinary);
 });
 
 test('identically named rooms stay separate and unclassified items never expand to all notifications', () => {

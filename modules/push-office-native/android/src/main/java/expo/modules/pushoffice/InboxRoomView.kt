@@ -1,0 +1,130 @@
+package expo.modules.pushoffice
+
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+
+/**
+ * Project older notifications into rooms only while browsing a single messenger.
+ * Never rewrite the archive, its deduplication keys, byte accounting or photo links.
+ */
+internal object InboxRoomView {
+  // Only opaque hashes for the most recent records survive refreshes. Titles, bodies,
+  // account IDs and names stay out of the cache. A changed room mapping is applied
+  // after the lookup, so a new namesake or an expired room immediately takes effect.
+  private const val CACHE_LIMIT = 8192
+  private val inferred = android.util.LruCache<String, String>(CACHE_LIMIT)
+  fun clear() = inferred.evictAll()
+
+  fun needsFallback(db: SQLiteDatabase, pkg: String): Boolean {
+    fun has(predicate: String) = db.rawQuery(
+      "SELECT 1 FROM inbox_items WHERE packageName=? AND $predicate LIMIT 1", arrayOf(pkg)
+    ).use { it.moveToFirst() }
+    return has("roomKey GLOB 'name:*'") || (has("roomKey IS NULL AND roomName IS NULL") &&
+      (InboxConversation.isMessenger(pkg) || has("roomKey IS NOT NULL")))
+  }
+
+  // Look across the app, not just the search results. Filtering must never turn two
+  // accounts/rooms with the same display name into a single apparent match.
+  private fun aliases(db: SQLiteDatabase, pkg: String): Map<String, String> {
+    val sql = """SELECT DISTINCT roomName, roomKey FROM inbox_items
+      WHERE packageName=? AND roomKey IS NOT NULL AND roomName IS NOT NULL
+      AND length(roomName) BETWEEN 1 AND 120"""
+    val targets = mutableMapOf<String, String>()
+    db.rawQuery(sql, arrayOf(pkg)).use { cursor ->
+      while (cursor.moveToNext()) {
+        val unscoped = InboxConversation.nameKey(pkg, cursor.getString(0))
+        val key = cursor.getString(1)
+        if (key == unscoped) continue
+        val previous = targets.putIfAbsent(unscoped, key)
+        if (previous != null && previous != key) targets[unscoped] = unscoped
+      }
+    }
+    return targets
+  }
+
+  private class Group(val id: Long, val key: String?) {
+    var count = 0
+    var pending = 0
+  }
+
+  fun read(db: SQLiteDatabase, pkg: String, where: String, args: Array<String>, room: String?,
+    requested: Int, size: Int, item: (Cursor) -> InboxRow): InboxQuery.Page {
+    val targets = if (room == "") emptyMap() else aliases(db, pkg)
+    val keys = mutableMapOf<String, String>()
+    val groups = linkedMapOf<String?, Group>()
+    // For a detail page, keep only the requested IDs and the last page in case
+    // expiration or a search shrinks the result set while the user is browsing.
+    val selected = mutableListOf<Group>()
+    val last = mutableListOf<Group>()
+    var matches = 0
+    val filter = when (room) {
+      null -> ""
+      "" -> " AND roomKey IS NULL"
+      else -> " AND (roomKey IS NULL OR roomKey GLOB 'name:*' OR roomKey=?)"
+    }
+    val values = if (room.isNullOrEmpty()) args else args + room
+    val sql = """SELECT rowid,roomKey,roomName,state='pending',sourceApp,title,
+      CASE WHEN roomKey IS NULL THEN body END, fingerprint FROM inbox_items WHERE $where$filter
+      ORDER BY receivedAt DESC,rowid DESC"""
+    db.rawQuery(sql, values).use { cursor ->
+      while (cursor.moveToNext()) {
+        val stored: String? = cursor.getString(1)
+        val rawKey = if (stored != null || !cursor.isNull(2)) stored else {
+          val fingerprint = cursor.getString(7)
+          val cached = inferred.get(fingerprint)
+          if (cached != null) cached.ifEmpty { null }
+          else {
+            val name = InboxConversation.fallback(pkg, cursor.getString(4), cursor.getString(5), cursor.getString(6))
+            val derived = name?.let { keys.getOrPut(it) { InboxConversation.nameKey(pkg, it) } }
+            if (cursor.position < CACHE_LIMIT) inferred.put(fingerprint, derived.orEmpty())
+            derived
+          }
+        }
+        val key = rawKey?.let { targets[it] ?: it }
+        val id = cursor.getLong(0)
+        if (room == null) {
+          val group = groups.getOrPut(key) { Group(id, key) }
+          group.count++
+          group.pending += cursor.getInt(3)
+        } else if (key.orEmpty() == room) {
+          if (matches % size == 0) last.clear()
+          val hit = Group(id, key)
+          last.add(hit)
+          if (matches / size == requested - 1) selected.add(hit)
+          matches++
+        }
+      }
+    }
+    val total = if (room == null) groups.size else matches
+    if (total == 0) return InboxQuery.Page()
+    val page = requested.coerceAtMost((total - 1) / size + 1)
+    val visible = when {
+      room == null -> groups.values.asSequence().drop((page - 1) * size).take(size).toList()
+      page == requested -> selected
+      else -> last
+    }.associateBy { it.id }
+    // Only the visible page crosses the native bridge. No notification text is
+    // interpolated into SQL or used as a route parameter.
+    val ids = visible.keys.map { it.toString() }.toTypedArray()
+    val placeholders = ids.joinToString(",") { "?" }
+    val query = """SELECT rowid,* FROM inbox_items WHERE rowid IN ($placeholders)
+      ORDER BY receivedAt DESC,rowid DESC"""
+    val rows: List<InboxRow> = db.rawQuery(query, ids).use { cursor ->
+      buildList {
+        while (cursor.moveToNext()) {
+          val group = visible.getValue(cursor.getLong(0))
+          val original = item(cursor)
+          val row = if (group.key == null || original["roomKey"] != null) original else {
+            val label = InboxConversation.fallback(pkg, original["sourceApp"] as String,
+              original["title"] as String, original["body"] as String)
+            original + mapOf("roomKey" to group.key, "roomName" to label)
+          }
+          add(if (room != null) row else mapOf("latest" to row, "count" to group.count,
+            "pending" to group.pending, "hasRooms" to (group.key != null)))
+        }
+      }
+    }
+    return if (room == null) InboxQuery.Page(total, page, groups = rows)
+    else InboxQuery.Page(total, page, items = rows)
+  }
+}

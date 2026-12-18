@@ -15,7 +15,7 @@ internal object InboxQuery {
 
   private fun Cursor.row(): InboxRow = columnNames.mapIndexedNotNull { i, name ->
     when (name) {
-      "fingerprint", "byteSize", "matched", "pending", "rooms", "newest" -> null
+      "rowid", "fingerprint", "byteSize", "matched", "pending", "rooms", "newest" -> null
       "hasImage" -> name to (getInt(i) != 0)
       else -> name to when (getType(i)) {
         Cursor.FIELD_TYPE_NULL -> null
@@ -25,7 +25,7 @@ internal object InboxQuery {
     }
   }.toMap()
 
-  fun read(db: SQLiteDatabase, query: Map<String, Any?>): Page {
+  fun read(db: SQLiteDatabase, query: Map<String, Any?>, grouping: Boolean = true): Page {
     val mode = query["mode"] as? String ?: return Page()
     require(mode in setOf("apps", "rooms", "items", "home", "memos"))
     val memo = mode == "memos"
@@ -33,7 +33,9 @@ internal object InboxQuery {
     val conditions = mutableListOf<String>()
     val args = mutableListOf<String>()
     val source = query["source"] as? String
-    if (mode == "rooms") require(!source.isNullOrEmpty())
+    val room = if (mode == "items") query["room"] as? String else null
+    val byRoom = mode == "rooms" || room != null
+    if (byRoom && (!grouping || source.isNullOrEmpty())) return Page()
     if (source != null) {
       conditions.add("packageName=?")
       args.add(source)
@@ -46,18 +48,22 @@ internal object InboxQuery {
         args.add(kind)
       }
     }
-    if (!memo) {
-      (query["room"] as? String)?.let { room ->
-        if (room.isEmpty()) conditions.add("roomKey IS NULL")
-        else { conditions.add("roomKey=?"); args.add(room) }
-      }
-      if (query["photos"] == true) conditions.add("hasImage=1")
-    }
+    if (!memo && query["photos"] == true) conditions.add("hasImage=1")
     val search = (query["search"] as? String)?.trim().orEmpty()
     if (search.isNotEmpty()) {
       val fields = listOf("sourceApp","packageName","title","body") + if (memo) emptyList() else listOf("roomName")
       conditions.add(fields.joinToString(" OR ", "(", ")") { "instr(lower($it),lower(?))>0" })
       fields.forEach { args.add(search) }
+    }
+    val size = (query["size"] as? Number)?.toInt()?.takeIf { it in setOf(10,30,50,100,200) } ?: 30
+    val requestedPage = ((query["page"] as? Number)?.toInt() ?: 1).coerceAtLeast(1)
+    if (byRoom && source != null && InboxRoomView.needsFallback(db, source)) {
+      return InboxRoomView.read(db, source, conditions.joinToString(" AND "), args.toTypedArray(),
+        room, requestedPage, size) { it.row() }
+    }
+    if (room != null) {
+      if (room.isEmpty()) conditions.add("roomKey IS NULL")
+      else { conditions.add("roomKey=?"); args.add(room) }
     }
     val where = if (conditions.isEmpty()) "" else " WHERE " + conditions.joinToString(" AND ")
     val group = when (mode) {
@@ -68,8 +74,7 @@ internal object InboxQuery {
     val from = " FROM $table$where$group"
     val values = args.toTypedArray()
     val total = db.rawQuery("SELECT count(*) FROM (SELECT 1$from)", values).use { it.moveToFirst(); it.getInt(0) }
-    val size = (query["size"] as? Number)?.toInt()?.takeIf { it in setOf(10,30,50,100,200) } ?: 30
-    val page = ((query["page"] as? Number)?.toInt() ?: 1).coerceIn(1, (total - 1).coerceAtLeast(0) / size + 1)
+    val page = requestedPage.coerceAtMost((total - 1).coerceAtLeast(0) / size + 1)
     val limit = " LIMIT $size OFFSET " + ((page - 1) * size)
     if (group.isNotEmpty()) {
       // SQLite selects bare columns from the unique maximum. Include rowid to break equal-time ties.
@@ -78,10 +83,14 @@ internal object InboxQuery {
         $from ORDER BY newest DESC $limit"""
       val groups = db.rawQuery(sql,values).use { c ->
         buildList {
-          while (c.moveToNext()) add(mapOf("latest" to c.row(),
-            "count" to c.getInt(c.getColumnIndexOrThrow("matched")),
-            "pending" to c.getInt(c.getColumnIndexOrThrow("pending")),
-            "hasRooms" to (c.getInt(c.getColumnIndexOrThrow("rooms")) > 0)))
+          while (c.moveToNext()) {
+            val hasRooms = c.getInt(c.getColumnIndexOrThrow("rooms")) > 0
+            val messenger = mode == "apps" && InboxConversation.isMessenger(c.getString(c.getColumnIndexOrThrow("packageName")))
+            add(mapOf("latest" to c.row(),
+              "count" to c.getInt(c.getColumnIndexOrThrow("matched")),
+              "pending" to c.getInt(c.getColumnIndexOrThrow("pending")),
+              "hasRooms" to (hasRooms || messenger)))
+          }
         }
       }
       return Page(total,page,groups=groups)

@@ -4,10 +4,16 @@ type CaptureSettings = {
   preferredImages?: boolean; preferredConversations?: boolean;
 };
 
+// An unconfirmed upgrade can display existing notifications by name without
+// opting in to capturing additional conversation data or photos.
+export function conversationGroupingEnabled(settings: CaptureSettings): boolean {
+  return settings.preferredConversations ?? (settings.optionsConfirmed ? settings.conversations : true);
+}
+
 export function optionDraft(settings: CaptureSettings) {
   return {
     images: settings.preferredImages ?? (settings.optionsConfirmed ? settings.images : true),
-    conversations: settings.preferredConversations ?? (settings.optionsConfirmed ? settings.conversations : true),
+    conversations: conversationGroupingEnabled(settings),
   };
 }
 

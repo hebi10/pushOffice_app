@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { PushOfficeNative } from '@/modules/push-office-native';
 import { AssistantButton, AssistantTextField, assistantStyles as s } from '@/src/components/AssistantUI';
@@ -6,7 +7,7 @@ import { SettingsActionRow, SettingsChoiceRow, SettingsGroup, SettingsStatusRow,
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { Inbox, type InboxApp, type InboxSettings as Settings } from './native';
 import { filterApps, updatePackages } from './appSelection';
-import { capacities, optionDraft, periods, retentionLabel, storageLabel } from './retention';
+import { capacities, conversationGroupingEnabled, optionDraft, periods, retentionLabel, storageLabel } from './retention';
 import { LoadState, Notice, Sheet, styles } from './InboxUI';
 import { useInbox } from './useInbox';
 
@@ -28,6 +29,7 @@ const settingsQuery = { mode: 'settings' } as const;
 
 export function InboxSettings() {
   const { colors } = useTheme();
+  const {inboxPanel} = useLocalSearchParams<{inboxPanel?:string}>();
   const { data, error, refresh } = useInbox(settingsQuery);
   const [panel,setPanel] = useState<Panel|null>(null);
   const [draft,setDraft] = useState<Settings>();
@@ -38,7 +40,7 @@ export function InboxSettings() {
   const [problem,setProblem] = useState('');
   const [busy,setBusy] = useState(false);
   const lock = useRef(false);
-  const show = (next:Panel) => {
+  const show = useCallback((next:Panel) => {
     if (!data) return;
     const chooseOptions = next==='consent' || next==='options';
     setDraft(chooseOptions ? {...data.settings, ...optionDraft(data.settings)} : data.settings);
@@ -51,7 +53,12 @@ export function InboxSettings() {
         setApps([...list,...data.settings.packages.filter(pkg=>!seen.has(pkg)).map(pkg=>({packageName:pkg,name:pkg}))]);
       }).catch(()=>setProblem('앱 목록을 불러오지 못했어요. 잠시 후 다시 열어 주세요.'));
     }
-  };
+  },[data]);
+  useEffect(()=>{
+    if (inboxPanel!=='conversations' || !data) return;
+    router.setParams({inboxPanel:undefined});
+    if (!panel && data.accessGranted && data.settings.enabled) show('options');
+  },[inboxPanel,data,panel,show]);
   const save = async () => {
     if (!data || !draft || lock.current) return;
     lock.current=true; setBusy(true); setProblem('');
@@ -120,7 +127,7 @@ export function InboxSettings() {
     panel==='consent' ? '동의하고 수집 시작' : panel==='options' && (draft?.images || draft?.conversations)
       ? '선택한 항목에 동의하고 저장' : '저장';
   const usage = data ? data.itemCount+'건 · 알림 데이터 '+storageLabel(data.usedBytes) : '';
-  const optional = settings ? [settings.conversations && '채팅방 분류',settings.images && '사진 저장'].filter(Boolean).join(' · ') : '';
+  const optional = settings ? [conversationGroupingEnabled(settings) && '채팅방 분류',settings.images && '사진 저장'].filter(Boolean).join(' · ') : '';
   return <SettingsGroup title="알림 수집 및 필터" icon="notifications-outline">
     {!data || !settings ? <LoadState error={error} refresh={refresh} /> : <>
       <SettingsToggleRow icon="file-tray-outline" title="알림 수집" value={active}
@@ -134,8 +141,9 @@ export function InboxSettings() {
       <SettingsActionRow icon="time-outline" title={titles.days}
         description={retentionLabel(settings)+'\n'+usage} onPress={()=>show('days')} />
       {active && <SettingsActionRow icon="image-outline" title={titles.options}
-        description={!settings.optionsConfirmed ? '선택 항목을 확인해 주세요. 저장하기 전까지는 꺼져 있어요.' :
-          optional ? optional+' 사용 중' : '선택 사항 · 꺼짐'} onPress={()=>show('options')} />}
+        description={!settings.optionsConfirmed && conversationGroupingEnabled(settings)
+          ? '기존 알림도 이름별로 모아요. 새 채팅방 정보와 사진은 동의 후 저장해요.'
+          : optional ? optional+' 사용 중' : '채팅방 분류와 사진 저장이 꺼져 있어요.'} onPress={()=>show('options')} />}
     </>}
     {panel && draft && confirmation && <Sheet title="삭제할 알림 확인" visible={!!data} busy={busy} onDismiss={()=>setPanel(null)}>
       <Notice>{panel==='disable' ? '알림 수집을 꺼요.' : '선택한 보관 기준 · '+retentionLabel(draft)}</Notice>
@@ -206,14 +214,15 @@ export function InboxSettings() {
           {panel==='access' && !active && <Notice>시스템 권한을 허용한 뒤 이 화면으로 돌아와 알림 수집을 켜 주세요.</Notice>}
         </>}
       {choosingOptions && <>
-        <Notice>선택한 앱의 새 알림에만 적용해요. 두 항목을 모두 꺼도 알림을 모을 수 있어요.</Notice>
+        <Notice>두 항목을 모두 꺼도 선택한 앱의 알림을 모을 수 있어요.</Notice>
         <SettingsToggleRow title="사진 미리보기 저장" icon="image-outline" value={draft.images} disabled={busy}
-          description="알림에 포함된 사진 미리보기를 앱 안에 자동 저장해요. 사진에 민감한 정보가 보일 수 있어요."
+          description="새 알림에 포함된 사진 미리보기를 앱 안에 자동 저장해요. 사진에 민감한 정보가 보일 수 있어요."
           onValueChange={images=>setDraft({...draft,images})} />
         <SettingsToggleRow title="채팅방별로 분류" icon="chatbubbles-outline" value={draft.conversations} disabled={busy}
-          description="알림에 담긴 대화 식별 정보와 방 이름을 이 기기에 저장해 채팅방별로 모아요."
+          description="기존 알림도 함께 분류해요. 채팅방 정보가 없으면 표시 이름으로 묶어 이름이 같은 사람의 알림이 섞일 수 있어요."
           onValueChange={conversations=>setDraft({...draft,conversations})} />
-        <Notice>채팅방 정보와 사진은 앱 백업에 넣거나 서버로 보내지 않아요. 각 항목을 꺼도 기존 기록에는 일반 알림 보관 기준이 적용돼요. 앱 밖으로 내보낸 사진은 따로 관리해 주세요.</Notice>
+        <Notice>채팅방 분류에 동의하면 새 알림의 대화 식별 정보와 표시 이름을 기기에 저장해요. 채팅방 정보와 사진은 앱 백업에 넣거나 서버로 보내지 않아요.</Notice>
+        <Notice>각 항목을 꺼도 기존 기록에는 일반 알림 보관 기준이 적용돼요. 앱 밖으로 내보낸 사진은 따로 관리해 주세요.</Notice>
         {problem && <Notice error>{problem}</Notice>}
         <AssistantButton label={label} busy={busy} icon="checkmark" onPress={()=>void save()} />
       </>}
