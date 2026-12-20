@@ -212,7 +212,17 @@ class ScheduleStore(context: Context) : SQLiteOpenHelper(context.applicationCont
     OccurrenceMutation(updated, result)
   }
   fun delete(id: String) = ScheduleSerial.withLock {
-    writableDatabase.delete("schedules", "id=?", arrayOf(id))
+    val db = writableDatabase
+    db.beginTransaction()
+    try {
+      // Preserve attribution on detached occurrences, including those edited by older versions.
+      // The schedule delete trigger removes the series' own source link.
+      db.execSQL("""INSERT OR IGNORE INTO inbox_sources(scheduleId, sourceApp)
+        SELECT child.id, source.sourceApp FROM inbox_sources source
+        JOIN schedules child ON child.originId = source.scheduleId WHERE source.scheduleId = ?""", arrayOf(id))
+      db.delete("schedules", "id=?", arrayOf(id))
+      db.setTransactionSuccessful()
+    } finally { db.endTransaction() }
     notifyChanged()
   }
   private fun read(c: Cursor) = ScheduleRecord(

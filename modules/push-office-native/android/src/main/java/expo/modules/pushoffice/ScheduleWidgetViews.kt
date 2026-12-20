@@ -23,15 +23,17 @@ import kotlin.math.roundToInt
 internal data class WidgetEvent(val id: String, val time: String, val title: String, val location: String? = null, val occurrenceAt: Long? = null)
 
 internal object ScheduleWidgetViews {
-  fun create(context: Context, agenda: Boolean, events: List<WidgetEvent>, options: Bundle): RemoteViews {
-    val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: if (agenda) 250 else 180
-    val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 } ?: if (agenda) 160 else 148
+  fun create(context: Context, agenda: Boolean, events: List<WidgetEvent>, options: Bundle): RemoteViews =
+    forSizes(options, if (agenda) 250 else 180, if (agenda) 160 else 148) { width, height ->
+      createForSize(context, agenda, events, width, height)
+    }
+
+  fun forSizes(options: Bundle, defaultWidth: Int, defaultHeight: Int, render: (Int, Int) -> RemoteViews): RemoteViews {
+    val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: defaultWidth
+    val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 } ?: defaultHeight
     val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH).takeIf { it > 0 } ?: minWidth
     val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: minHeight
-    return RemoteViews(
-      createForSize(context, agenda, events, maxWidth, minHeight),
-      createForSize(context, agenda, events, minWidth, maxHeight)
-    )
+    return RemoteViews(render(maxWidth, minHeight), render(minWidth, maxHeight))
   }
 
   private fun createForSize(context: Context, agenda: Boolean, events: List<WidgetEvent>, width: Int, height: Int): RemoteViews {
@@ -106,13 +108,13 @@ internal object ScheduleWidgetViews {
       .putExtra("entryMode", mode)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-  private fun eventText(event: WidgetEvent, agenda: Boolean, accent: Int): CharSequence = SpannableString("${event.time}${if (agenda) "  " else "\n"}${event.title}${event.location?.let { " · $it" } ?: ""}").apply {
+  fun eventText(event: WidgetEvent, agenda: Boolean, accent: Int): CharSequence = SpannableString("${event.time}${if (agenda) "  " else "\n"}${event.title}${event.location?.let { " · $it" } ?: ""}").apply {
     setSpan(ForegroundColorSpan(accent), 0, event.time.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     setSpan(StyleSpan(Typeface.BOLD), 0, event.time.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     if (!agenda) setSpan(RelativeSizeSpan(.8f), 0, event.time.length + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
   }
 
-  private fun pending(context: Context, intent: Intent) = PendingIntent.getActivity(
+  fun pending(context: Context, intent: Intent) = PendingIntent.getActivity(
     context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
   )
 

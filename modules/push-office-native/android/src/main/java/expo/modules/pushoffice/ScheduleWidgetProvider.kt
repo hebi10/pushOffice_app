@@ -21,10 +21,18 @@ open class ScheduleWidgetProvider : AppWidgetProvider() {
       val manager=AppWidgetManager.getInstance(context)
       val providers = listOf(ScheduleWidgetProvider::class.java to false,ScheduleAgendaWidgetProvider::class.java to true)
       val widgetIds = providers.associate { (provider, _) -> provider to manager.getAppWidgetIds(ComponentName(context, provider)) }
-      if (widgetIds.values.all { it.isEmpty() }) { WidgetRefreshScheduler.reserve(context, null); return@withLock }
+      val inboxIds = InboxAgendaWidgetProvider.ids(context, manager)
+      val hasScheduleWidgets = widgetIds.values.any { it.isNotEmpty() }
+      if (!hasScheduleWidgets && inboxIds.isEmpty()) {
+        WidgetRefreshScheduler.reserve(context, null)
+        InboxAgendaWidgetProvider.update(context, manager, inboxIds)
+        return@withLock
+      }
       val now=ZonedDateTime.now(); val midnight=now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
       val end=now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
-      val records=ScheduleStore(context).use { store -> store.all().map { it to store.anchorZone(it.id) } }
+      val records = if (hasScheduleWidgets) ScheduleStore(context).use { store ->
+        store.all().map { it to store.anchorZone(it.id) }
+      } else emptyList()
       fun events(after: Long)=records.mapNotNull { (r,anchorZone) -> ScheduleTime.nextOccurrence(r,after,anchorZone)?.let { Triple(r,it,Instant.ofEpochMilli(it).atZone(now.zone)) } }.sortedBy { it.second }
       val upcoming=events(System.currentTimeMillis()-1).take(1)
       val today=events(midnight-1).filter { it.second<end }.take(3)
@@ -44,7 +52,31 @@ open class ScheduleWidgetProvider : AppWidgetProvider() {
           manager.updateAppWidget(id,ScheduleWidgetViews.create(context,agenda,events,manager.getAppWidgetOptions(id)))
         }
       }
+      InboxAgendaWidgetProvider.update(context, manager, inboxIds)
     }
   }
 }
 class ScheduleAgendaWidgetProvider : ScheduleWidgetProvider()
+
+class InboxAgendaWidgetProvider : ScheduleWidgetProvider() {
+  companion object {
+    internal fun ids(context: Context, manager: AppWidgetManager): IntArray =
+      manager.getAppWidgetIds(ComponentName(context, InboxAgendaWidgetProvider::class.java))
+
+    fun refreshDisplayed(context: Context): Unit = ScheduleSerial.withLock {
+      val manager = AppWidgetManager.getInstance(context)
+      update(context, manager, ids(context, manager))
+    }
+
+    internal fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
+      val posted = if (InboxAgenda.settings(context).enabled)
+        runCatching { ReminderNotifications.postedAgenda(context) }.getOrNull() else null
+      if (ids.isEmpty() && posted == null) return
+      val summary = InboxAgenda.load(context, refreshAgenda = false)
+      if (posted != null) runCatching { ReminderNotifications.refreshAgenda(context, posted, summary) }
+      for (id in ids) {
+        manager.updateAppWidget(id, InboxAgendaWidgetViews.create(context, summary, manager.getAppWidgetOptions(id)))
+      }
+    }
+  }
+}

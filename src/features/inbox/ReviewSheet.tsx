@@ -4,6 +4,8 @@ import React, { useRef, useState } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
 import { AssistantButton, AssistantTextField, assistantStyles as s } from '@/src/components/AssistantUI';
 import { useTheme } from '@/src/contexts/ThemeContext';
+import { GoogleScheduleTransfer, useGoogleTransferLabel } from '@/src/features/google';
+import { savedScheduleIds } from '@/src/features/google/calendar';
 import { reminderCapabilities, useClock } from '@/src/features/notifications/useNativeAssistant';
 import { dayjs } from '@/src/lib/time';
 import { useAdaptiveLayout } from '@/src/lib/useAdaptiveLayout';
@@ -53,7 +55,22 @@ function EditChoice({ draft, item, form, setForm, apply, cancel }: {
   </View>;
 }
 
-function counts(rows: InboxChoice[]) {
+type SavedChoice = InboxChoice & { scheduleId?:string };
+
+function SavedSchedules({rows,busy,open}:{rows:SavedChoice[];busy:boolean;open:(id:string)=>void}) {
+  const {colors}=useTheme();
+  const label=useGoogleTransferLabel();
+  return <>{rows.map(row=>{
+    const id=row.scheduleId;
+    return id ? <View key={id} style={[styles.card,{backgroundColor:colors.background,borderColor:colors.surfaceBorder}]}>
+      <Text style={[s.body,{color:colors.text,fontWeight:'600'}]} numberOfLines={2}>{row.title}</Text>
+      <Notice>{dayjs(row.startAt).format('YYYY년 M월 D일 (ddd) HH:mm')} · 기기 저장</Notice>
+      <AssistantButton label={label(id)} icon="cloud-upload-outline" secondary disabled={busy} onPress={()=>open(id)} />
+    </View> : null;
+  })}</>;
+}
+
+function counts<T extends InboxChoice>(rows: T[]) {
   const schedule = rows.filter(x=>x.kind==='schedule');
   const memos = rows.filter(x=>x.kind==='memo').length;
   const ignored = rows.length-schedule.length-memos;
@@ -70,7 +87,8 @@ export function ReviewSheet({ items, visible, onDismiss, refresh, example=false 
   const [drafts,setDrafts] = useState(()=>items.map(item=>draftFor(item,Date.now())));
   // Android unmounts a hidden Modal. Keep unfinished edits while rechecking access on resume.
   const [edit,setEdit] = useState<Editing|null>(null);
-  const [result,setResult] = useState<InboxChoice[]>([]);
+  const [result,setResult] = useState<SavedChoice[]>([]);
+  const [transferId,setTransferId] = useState<string|null>(null);
   const [blocked,setBlocked] = useState(false);
   const [busy,setBusy] = useState(false);
   const saving = useRef(false);
@@ -91,7 +109,8 @@ export function ReviewSheet({ items, visible, onDismiss, refresh, example=false 
     try {
       const response=await Inbox.confirm(rows);
       const saved = new Set(response.saved);
-      const success = rows.filter(row=>saved.has(row.id));
+      const targets = savedScheduleIds(rows,response);
+      const success = rows.filter(row=>saved.has(row.id)).map(row=>({...row,scheduleId:targets.get(row.id)}));
       setResult(previous=>[...previous,...success]);
       setDrafts(previous=>previous.filter(row=>!saved.has(row.id)));
       if (response.failed.length) setError(response.failed.length+'건을 처리하지 못했어요. 남은 항목을 확인한 뒤 다시 시도해 주세요.');
@@ -108,8 +127,9 @@ export function ReviewSheet({ items, visible, onDismiss, refresh, example=false 
   const finished = result.length > 0 && !error;
   const lookup = new Map(items.map(item=>[item.id,item]));
   const heading = edit!==null?'정리 유형과 내용':finished?'정리 완료':'알림 정리 미리보기';
-  return <Sheet title={example ? '예시 · '+heading : heading}
-    busy={busy} onDismiss={close} visible={visible}
+  return <>
+  <Sheet title={example ? '예시 · '+heading : heading}
+    busy={busy} onDismiss={close} visible={visible && !transferId}
     footer={edit === null && !finished ? <AssistantButton label={summary || '선택한 항목 없음'}
       icon="checkmark" busy={busy} disabled={example || !choices.length} onPress={()=>void submit()} /> : null}>
     {edit!==null ? <EditChoice draft={drafts[edit.index]} item={lookup.get(drafts[edit.index].id)!} form={edit} setForm={setEdit}
@@ -121,6 +141,7 @@ export function ReviewSheet({ items, visible, onDismiss, refresh, example=false 
           <Notice error>일정은 저장했지만 알림을 보낼 수 없어요. 기기 알림 설정을 확인해 주세요.</Notice>
           <AssistantButton label="기기 알림 설정 열기" icon="settings-outline" secondary onPress={()=>void Linking.openSettings().catch(()=>setError('기기 설정에서 Push Office 알림을 확인해 주세요.'))} />
         </>}
+        {!example && done.schedule.length>0 && <SavedSchedules rows={done.schedule} busy={busy} open={setTransferId} />}
         {finished && <>
           {!!firstDate && <AssistantButton label="달력에서 확인" icon="calendar-outline" onPress={()=>{
             onDismiss(); router.navigate({pathname:'/(tabs)/calendar',params:{date:dayjs(firstDate).format('YYYY-MM-DD')}});
@@ -165,5 +186,7 @@ export function ReviewSheet({ items, visible, onDismiss, refresh, example=false 
         })}
       </>}
     </>}
-  </Sheet>;
+  </Sheet>
+  {transferId && <GoogleScheduleTransfer scheduleId={transferId} visible={visible} close={()=>setTransferId(null)} />}
+  </>;
 }

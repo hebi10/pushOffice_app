@@ -1,4 +1,5 @@
 import type { ScheduleDoc } from '../../types';
+import type { InboxChoice, InboxResult } from '../inbox/native';
 
 type When = { dateTime?: string; timeZone?: string; date?: string };
 export type RemoteEvent = { id: string; etag?: string; summary?: string; status?: string; start?: When; end?: When };
@@ -10,7 +11,12 @@ export type Request = (method:'GET'|'POST'|'PATCH',path:string,data?:object,etag
 
 export class CalendarError extends Error {}
 class MissingCalendar extends CalendarError {}
-const conflict = () => new CalendarError('Google에서 변경되었거나 삭제된 일정과 충돌합니다. 원본을 확인해 주세요.');
+// An event endpoint alone cannot distinguish a deleted event from a missing calendar.
+export class MissingEventTarget extends CalendarError {}
+const conflict = (status?:number) => {
+  const message='Google에서 변경되었거나 삭제된 일정과 충돌합니다. 원본을 확인해 주세요.';
+  return status===404 || status===410 ? new MissingEventTarget(message) : new CalendarError(message);
+};
 const unavailable = () => new CalendarError('연결과 권한을 확인한 뒤 다시 시도해 주세요.');
 
 export function draftFor(item:ScheduleDoc):Draft|null {
@@ -32,6 +38,47 @@ export function draftFor(item:ScheduleDoc):Draft|null {
 // lookup must never silently promote it to a Google event title.
 export function forSelection(draft:Draft,sources:Record<string,string>|null):Draft {
   return !draft.hasLocalInput || !sources || Object.prototype.hasOwnProperty.call(sources,draft.id) ? {...draft,title:''} : draft;
+}
+
+export function savedScheduleIds(rows:InboxChoice[],result:InboxResult) {
+  const saved=new Set(result.saved);
+  const ids=new Map<string,string>();
+  for (const row of rows) {
+    const scheduleId=result.scheduleIds?.[row.id];
+    if (row.kind==='schedule' && saved.has(row.id) && scheduleId) ids.set(row.id,scheduleId);
+  }
+  return ids;
+}
+
+export function transferActions(connected:boolean,registry:{links:{local:string}[];pending:string[];missing?:boolean}) {
+  const actions=new Map<string,'update'|'retry'>();
+  if (!connected) return actions;
+  if (!registry.missing) for (const link of registry.links) actions.set(link.local,'update');
+  for (const id of registry.pending) actions.set(id,'retry');
+  return actions;
+}
+
+// These are fixed choices. Never suggest a phrase from the original notification.
+export const quickTitles=['회의','약속','예약','마감'] as const;
+
+export function singleDraft(id:string,item?:ScheduleDoc|null):Draft|null {
+  if (!item || item.id!==id || ('googleReadOnly' in item && item.googleReadOnly)) return null;
+  const draft=draftFor(item);
+  // Single-event transfers never copy a title from an inbox item or a restored schedule.
+  return draft && forSelection(draft,null);
+}
+
+export function singleTransferStep(account:{connected:boolean;writeAllowed:boolean}|null,draft:Draft,title:string,accepted=false) {
+  if (!account) return {kind:'login'} as const;
+  if (!account.connected) return {kind:'read'} as const;
+  const selected={...draft,title:title.trim()};
+  try {
+    payloadFor(selected);
+  } catch (error) {
+    return {kind:'invalid',message:error instanceof CalendarError ? error.message : '날짜와 시간을 확인해 주세요.'} as const;
+  }
+  if (!account.writeAllowed && !accepted) return {kind:'write'} as const;
+  return {kind:'send',draft:selected} as const;
 }
 
 function civilDate(ms:number) {
@@ -113,10 +160,12 @@ export async function saveEvent(request:Request,calendar:string,id:string,data:P
   if (!etag) {
     const inserted=await request('POST',path+'?fields='+fields,{id,...data});
     if (success(inserted.status) && inserted.value?.etag) return inserted.value.etag;
+    if (inserted.status===404 || inserted.status===410)
+      throw new MissingEventTarget('전용 달력에 등록하지 못했어요. 연결 상태를 확인해 주세요.');
     if (inserted.status!==409) throw unavailable();
   }
   const {status,value}=await request('GET',target);
-  if (status===404 || status===410 || value?.status==='cancelled') throw conflict();
+  if (status===404 || status===410 || value?.status==='cancelled') throw conflict(status);
   if (!success(status) || !value?.etag || value.id!==id) throw unavailable();
   const expected=eventTimes(data), actual=eventTimes(value);
   if (value.summary===data.summary && actual && expected &&
@@ -124,7 +173,7 @@ export async function saveEvent(request:Request,calendar:string,id:string,data:P
     return value.etag;
   if (!etag || etag!==value.etag) throw conflict();
   const patched=await request('PATCH',target,data,etag);
-  if ([404,410,412].includes(patched.status)) throw conflict();
+  if ([404,410,412].includes(patched.status)) throw conflict(patched.status);
   if (!success(patched.status) || !patched.value?.etag) throw unavailable();
   return patched.value.etag;
 }

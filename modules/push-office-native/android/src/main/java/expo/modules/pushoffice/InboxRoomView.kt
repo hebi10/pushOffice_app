@@ -95,6 +95,7 @@ internal object InboxRoomView {
     val selected = mutableListOf<Group>()
     val last = mutableListOf<Group>()
     var matches = 0
+    var roomPending = 0
     forEachMatch(db, pkg, where, args, room) { cursor, key ->
       val id = cursor.getLong(0)
       if (room == null) {
@@ -106,6 +107,7 @@ internal object InboxRoomView {
         val hit = Group(id, key)
         last.add(hit)
         if (matches / size == requested - 1) selected.add(hit)
+        roomPending += cursor.getInt(3)
         matches++
       }
     }
@@ -128,10 +130,16 @@ internal object InboxRoomView {
         while (cursor.moveToNext()) {
           val group = visible.getValue(cursor.getLong(0))
           val original = item(cursor)
-          val row = if (group.key == null || original["roomKey"] != null) original else {
-            val label = InboxConversation.fallback(pkg, original["sourceApp"] as String,
-              original["title"] as String, original["body"] as String)
-            original + mapOf("roomKey" to group.key, "roomName" to label)
+          // A name-only latest row may belong to an unambiguous, identified room.
+          // Use the same key for navigation and counting without rewriting the archive.
+          val row = when {
+            group.key == null || original["roomKey"] == group.key -> original
+            original["roomKey"] != null -> original + ("roomKey" to group.key)
+            else -> {
+              val label = InboxConversation.fallback(pkg, original["sourceApp"] as String,
+                original["title"] as String, original["body"] as String)
+              original + mapOf("roomKey" to group.key, "roomName" to label)
+            }
           }
           add(if (room != null) row else mapOf("latest" to row, "count" to group.count,
             "pending" to group.pending, "hasRooms" to (group.key != null)))
@@ -139,6 +147,6 @@ internal object InboxRoomView {
       }
     }
     return if (room == null) InboxQuery.Page(total, page, groups = rows)
-    else InboxQuery.Page(total, page, items = rows)
+    else InboxQuery.Page(total, page, items = rows, roomPending = roomPending)
   }
 }

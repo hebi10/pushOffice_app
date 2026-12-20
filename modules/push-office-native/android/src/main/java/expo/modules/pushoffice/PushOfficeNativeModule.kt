@@ -28,6 +28,12 @@ class PushOfficeNativeModule : Module() {
   private var backupPromise: Promise? = null
   private var pendingExport: String? = null
 
+  private fun reminderCapabilities(): Map<String, Any> {
+    val exact = ReminderScheduler(context).exactAlarmAllowed()
+    return mapOf("exactAlarmAllowed" to exact, "notificationsAllowed" to ReminderNotifications.allowed(context),
+      "timing" to if (exact) "exact" else "inexact")
+  }
+
   private fun launchLocalBackupDocument(create: Boolean, text: String?, promise: Promise) {
     val activity = appContext.currentActivity
     if (activity == null) {
@@ -240,14 +246,24 @@ class PushOfficeNativeModule : Module() {
         } catch(e: Exception) { promise.reject("ADD_TILE",e.message,e) }
       }
     }
+    AsyncFunction("getInboxAgenda") Coroutine { ->
+      withContext(Dispatchers.IO) { InboxAgenda.load(context).toMap() + reminderCapabilities() }
+    }
+    AsyncFunction("configureInboxAgenda") Coroutine { days: Int, enabled: Boolean, time: String ->
+      withContext(Dispatchers.IO) { InboxAgenda.configure(context, days, enabled, time).toMap() + reminderCapabilities() }
+    }
     AsyncFunction("requestPinWidget") { kind: String, promise: Promise ->
       val activity=appContext.currentActivity
       if(activity==null) promise.reject("NO_ACTIVITY","앱 화면에서 위젯 추가를 요청해 주세요.",null)
       else activity.runOnUiThread {
         try {
-          require(kind=="small" || kind=="agenda") { "지원하지 않는 위젯입니다." }
           val manager=AppWidgetManager.getInstance(activity)
-          val provider=if(kind=="agenda") ScheduleAgendaWidgetProvider::class.java else ScheduleWidgetProvider::class.java
+          val provider = when (kind) {
+            "small" -> ScheduleWidgetProvider::class.java
+            "agenda" -> ScheduleAgendaWidgetProvider::class.java
+            "inboxAgenda" -> InboxAgendaWidgetProvider::class.java
+            else -> error("지원하지 않는 위젯입니다.")
+          }
           promise.resolve(manager.isRequestPinAppWidgetSupported && manager.requestPinAppWidget(ComponentName(activity,provider),null,null))
         } catch(e: Exception) { promise.reject("PIN_WIDGET",e.message,e) }
       }
@@ -327,9 +343,7 @@ class PushOfficeNativeModule : Module() {
       ).save(context)
       ReminderScheduler(context).rescheduleAll()
       ScheduleWidgetProvider.refreshAll(context)
-      mapOf("exactAlarmAllowed" to ReminderScheduler(context).exactAlarmAllowed(),
-        "notificationsAllowed" to ReminderNotifications.allowed(context),
-        "timing" to if (ReminderScheduler(context).exactAlarmAllowed()) "exact" else "inexact")
+      reminderCapabilities()
     } }
     AsyncFunction("snoozeSchedule") { id: String, minutes: Int -> ReminderScheduler(context).snooze(id, minutes) }
     AsyncFunction("cancelSnooze") { id: String -> ReminderScheduler(context).cancelSnooze(id) }

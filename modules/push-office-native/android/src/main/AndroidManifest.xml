@@ -64,6 +64,12 @@
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="expo.modules.pushoffice.SCHEDULES_CHANGED"/><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.TIME_SET"/><action android:name="android.intent.action.TIMEZONE_CHANGED"/><action android:name="android.intent.action.DATE_CHANGED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_agenda_info"/>
     </receiver>
+    <receiver android:name=".InboxAgendaWidgetProvider" android:exported="false" android:label="@string/widget_inbox_agenda_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_inbox_agenda_info" />
+    </receiver>
     <receiver android:name=".NotificationCandidateCleanupReceiver" android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />

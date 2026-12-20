@@ -53,6 +53,7 @@ function InnerLayout() {
           <Stack.Screen name="schedule/[id]" options={{ title: '일정 상세' }} />
           <Stack.Screen name="schedule-occurrence" options={{ title: '반복 일정 회차' }} />
           <Stack.Screen name="schedule-search" options={{ title: '전체 일정 검색' }} />
+          <Stack.Screen name="inbox-agenda" options={{ title: '알림 일정 요약' }} />
           <Stack.Screen name="ai-models" options={{ headerShown: false }} />
         </Stack>
       </PlayUpdateHomeReady.Provider>

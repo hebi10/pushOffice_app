@@ -26,6 +26,7 @@ function launchRoute(value: string | null): string | null {
   }
   if (path === '/' || path === '/(tabs)' || path === '/(tabs)/') return '/(tabs)';
   if (path === '/calendar' || path === '/(tabs)/calendar') return '/calendar';
+  if (path === '/inbox-agenda') return '/inbox-agenda';
   if (path === '/briefing' || path === '/(tabs)/briefing') return '/briefing';
   const match = path.match(/^\/schedule\/([^/]+)\/?$/);
   if (!match) return null;

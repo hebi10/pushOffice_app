@@ -10,7 +10,7 @@ import { Timestamp } from 'firebase/firestore';
 import { dayjs } from '@/src/lib/time';
 import type { ScheduleDoc } from '@/src/types';
 import { getSchedule, useSchedules } from '../schedules';
-import { CalendarError, draftFor, eventTimes, readCalendars, payloadFor, saveEvent, type Draft, type Request, type RemoteEvent } from './calendar';
+import { CalendarError, MissingEventTarget, eventTimes, readCalendars, payloadFor, saveEvent, singleDraft, type Draft, type Request, type RemoteEvent } from './calendar';
 
 type Profile = NonNullable<ReturnType<typeof profileFor>>;
 interface Bridge {
@@ -257,6 +257,7 @@ export const send=(subject:string,drafts:Draft[],replaceCalendar?:string,confirm
     await readMonth(account,currentDate || dayjs().format('YYYY-MM-DD'));
     if (!state.registry.missing) throw new CalendarError('기존 달력을 다시 찾았어요. 보낼 일정을 다시 확인해 주세요.');
   }
+  let missingTarget:MissingEventTarget|undefined;
   try {
     const allowed=await api!.authorizeCalendar(subject,account.email,'write',prompt==='interactive');
     requireAccount(subject);
@@ -266,15 +267,42 @@ export const send=(subject:string,drafts:Draft[],replaceCalendar?:string,confirm
     }
     const writer=await setWriteAccess(account,true);
     await writeSelected(writer,batch,replaceCalendar!==undefined);
+  } catch (error) {
+    if (!(error instanceof MissingEventTarget)) throw error;
+    missingTarget=error;
   } finally {
     await api!.endWrite(subject);
   }
-  await authorizeRead(requireAccount(subject),false);
-  await readMonth(requireAccount(subject),currentDate || dayjs().format('YYYY-MM-DD'));
-  if (!state.registry.missing) publish({message:'Google 캘린더에 '+batch.length+'건을 반영했어요.'});
+  const saved='Google 캘린더에 '+batch.length+'건을 반영했어요.';
+  try {
+    // Recheck the calendar with read access before offering a replacement.
+    const current=requireAccount(subject);
+    if (current.uid!==account.uid) throw new CalendarError('Google 계정이 변경됐어요.');
+    await authorizeRead(current,false);
+    await readMonth(current,currentDate || dayjs().format('YYYY-MM-DD'));
+  } catch (error) {
+    if (missingTarget) throw error;
+    // The write and its link are already committed. Retrying a read must not resubmit the event.
+    if (state.account?.uid===account.uid && state.account.subject===subject)
+      publish({message:saved+' 최신 목록은 불러오지 못했어요.'});
+    return;
+  }
+  if (missingTarget) {
+    if (state.registry.missing) throw new CalendarError('기존 전용 달력을 찾지 못했어요. 새 달력에 등록할지 확인해 주세요.');
+    throw missingTarget;
+  }
+  publish({message:state.registry.missing?saved+' 전용 달력을 다시 확인해 주세요.':saved});
 });
 
+async function checkLocalDraft(draft:Draft) {
+  const saved=singleDraft(draft.id,await getSchedule(draft.id));
+  if (!saved || saved.revision!==draft.revision)
+    throw new CalendarError('기기 일정이 변경되었습니다. 목록을 다시 열어 확인해 주세요.');
+}
+
 async function writeSelected(account:Account,batch:{draft:Draft;data:ReturnType<typeof payloadFor>}[],replace:boolean) {
+  // The device may have changed during authorization. Check before queueing or creating a calendar.
+  for (const {draft} of batch) await checkLocalDraft(draft);
   const pending=Array.from(new Set([...state.registry.pending,...batch.map(({draft})=>draft.id)]));
   await persist(account,{...state.registry,pending});
   const request=transport(account,true);
@@ -286,9 +314,7 @@ async function writeSelected(account:Account,batch:{draft:Draft;data:ReturnType<
     await persist(account,{...state.registry,calendar,missing:false,links:[]});
   }
   for (const {draft,data} of batch) {
-    const item=await getSchedule(draft.id);
-    if (!item || !draftFor(item) || item.updatedAt.toMillis()!==draft.revision)
-      throw new CalendarError('기기 일정이 변경되었습니다. 목록을 다시 열어 확인해 주세요.');
+    await checkLocalDraft(draft);
     const previous=state.registry.links.find(link=>link.local===draft.id);
     const remote=previous?.remote ?? await digest(JSON.stringify([account.subject,calendar,draft.id]));
     const etag=await saveEvent(request,calendar,remote,data,previous?.etag);

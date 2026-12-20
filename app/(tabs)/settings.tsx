@@ -5,7 +5,7 @@ import { InboxSettings } from '@/src/features/inbox/InboxSettings';
 import { Inbox } from '@/src/features/inbox/native';
 import { AppDialog } from '@/src/components/ui/AppDialog';
 import { ScreenIntro } from '@/src/components/ui/ScreenIntro';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { AssistantButton, AssistantTextField, assistantStyles as s } from '@/src/components/AssistantUI';
 import { SettingsActionRow, SettingsChoiceRow, SettingsGroup, SettingsNote, SettingsToggleRow } from '@/src/components/settings/SettingsUI';
 import { uiSpacing } from '@/src/lib/designTokens';
@@ -131,6 +131,11 @@ export default function SettingsScreen() {
               onPress={() => { void Linking.sendIntent('android.settings.DISPLAY_SETTINGS').catch(e => showError(e, '화면 설정을 열 수 없습니다.')); }} />
           </SettingsGroup>
           <InboxSettings />
+          <SettingsGroup title="알림에서 만든 일정" icon="calendar-outline">
+            <SettingsActionRow title="알림 일정 요약" icon="list-outline"
+              description="오늘부터 최대 14일까지 · 앱 알림과 홈 위젯 설정"
+              onPress={()=>router.push('/inbox-agenda')} />
+          </SettingsGroup>
           {suggestions.length > 0 ? <SettingsGroup title="이전 일정 후보" icon="time-outline">
             <SettingsNote>업데이트 전에 수신한 후보는 수신 후 48시간까지 검토할 수 있어요.</SettingsNote>
             {suggestions.map(item => <View key={item.id}>

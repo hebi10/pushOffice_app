@@ -1,0 +1,32 @@
+<resources>
+  <string name="widget_inbox_agenda_label">알림 일정 요약</string>
+  <string name="widget_inbox_agenda_description">선택한 기간에 알림에서 저장한 일정과 검토할 건수를 보여 줍니다.</string>
+  <string name="widget_inbox_agenda_open">전체 보기</string>
+  <string name="widget_inbox_agenda_empty">저장된 일정 없음</string>
+  <string name="widget_inbox_agenda_today">오늘</string>
+
+  <style name="WidgetInboxAgendaLabel">
+    <item name="android:layout_width">match_parent</item>
+    <item name="android:layout_height">24dp</item>
+    <item name="android:gravity">center_vertical</item>
+    <item name="android:includeFontPadding">false</item>
+    <item name="android:ellipsize">end</item>
+    <item name="android:maxLines">1</item>
+    <item name="android:autoSizeTextType">uniform</item>
+    <item name="android:autoSizeMinTextSize">9sp</item>
+    <item name="android:autoSizeMaxTextSize">14sp</item>
+    <item name="android:autoSizeStepGranularity">1sp</item>
+    <item name="android:textColor">@color/po_widget_text</item>
+  </style>
+
+  <style name="WidgetInboxAgendaEvent">
+    <item name="android:layout_width">match_parent</item>
+    <item name="android:layout_height">48dp</item>
+    <item name="android:gravity">center_vertical</item>
+    <item name="android:includeFontPadding">false</item>
+    <item name="android:ellipsize">end</item>
+    <item name="android:maxLines">2</item>
+    <item name="android:textSize">15sp</item>
+    <item name="android:textColor">@color/po_widget_text</item>
+  </style>
+</resources>

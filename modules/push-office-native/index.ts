@@ -2,6 +2,11 @@ import { NativeModule, requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 import type { ScheduleCategory } from '../../src/features/schedules/scheduleCategories.mjs';
 
+export type InboxAgendaEvent = { id:string; title:string; time:string; occurrenceAt:number|null };
+export type InboxAgendaSnapshot = ReminderCapabilities & {
+  days:1|3|7|14; enabled:boolean; time:string; pending:number; events:InboxAgendaEvent[];
+};
+
 export interface NativeSchedule {
   id: string;
   userId: string;
@@ -91,7 +96,9 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   getQuickTileEnabled(): Promise<boolean>;
   setQuickTileEnabled(enabled: boolean): Promise<boolean>;
   /** Request accepted by launcher; true does not mean the user placed the widget. */
-  requestPinWidget(kind: 'small' | 'agenda'): Promise<boolean>;
+  requestPinWidget(kind: 'small' | 'agenda' | 'inboxAgenda'): Promise<boolean>;
+  getInboxAgenda(): Promise<InboxAgendaSnapshot>;
+  configureInboxAgenda(days: InboxAgendaSnapshot['days'], enabled: boolean, time: string): Promise<InboxAgendaSnapshot>;
   refreshWidgets(): Promise<void>;
   setUiTheme(mode: 'system' | 'light' | 'dark'): Promise<void>;
   getSchedules(): Promise<NativeSchedule[]>;
@@ -138,6 +145,8 @@ export const PushOfficeNative: PushOfficeNativeModule = native ?? ({
   getQuickTileEnabled: async () => false,
   setQuickTileEnabled: unavailable,
   requestPinWidget: unavailable,
+  getInboxAgenda: unavailable,
+  configureInboxAgenda: unavailable,
   refreshWidgets: unavailable,
   setUiTheme: unavailable,
   getSchedules: async () => [],

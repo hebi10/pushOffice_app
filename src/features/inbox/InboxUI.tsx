@@ -124,13 +124,18 @@ function HomeLabel({item}: {item: InboxItem}) {
   </View>;
 }
 
+export function notificationStatus(item: InboxItem) {
+  const kind = item.state === 'pending' ? item.kind : item.state;
+  const text = item.state === 'pending' ? (kind === 'ignore' ? '무시 제안' : labels[kind] + ' 후보') :
+    ({schedule:'달력 등록됨', memo:'메모 저장됨', ignore:'무시됨'})[item.state];
+  return {kind, text};
+}
+
 export function NotificationCard({item, onPress, onReview, highlighted}: {
   item: InboxItem; onPress: () => void; onReview?: () => void; highlighted?: boolean;
 }) {
   const { colors } = useTheme();
-  const kind = item.state === 'pending' ? item.kind : item.state;
-  const text = item.state === 'pending' ? (kind === 'ignore' ? '무시 제안' : labels[kind] + ' 후보') :
-    ({schedule:'달력 등록됨', memo:'메모 저장됨', ignore:'무시됨'})[item.state];
+  const {kind,text} = notificationStatus(item);
   const label = onReview ? homeCardHeader(item).label : null;
   const time = dayjs(item.receivedAt).format(dayjs().isSame(item.receivedAt, 'day') ? 'A h:mm' : 'M월 D일');
   return <View style={[styles.card, {backgroundColor:colors.surface, borderColor:colors.surfaceBorder},

@@ -12,7 +12,7 @@ internal object InboxQuery {
   data class Page(
     val total: Int = 0, val page: Int = 1, val items: List<InboxRow> = emptyList(),
     val groups: List<InboxRow> = emptyList(), val memos: List<InboxRow> = emptyList(),
-    val apps: List<InboxRow> = emptyList()
+    val apps: List<InboxRow> = emptyList(), val roomPending: Int = 0
   )
 
   private fun Cursor.row(): InboxRow = columnNames.mapIndexedNotNull { i, name ->
@@ -67,6 +67,13 @@ internal object InboxQuery {
         conditions.add("kind=?")
         args.add(kind)
       }
+      (query["agendaDays"] as? Number)?.toInt()?.let { days ->
+        require(kind == "schedule" && days in setOf(1, 3, 7, 14))
+        val window = InboxAgendaWindow(java.time.ZonedDateTime.now(), days)
+        val (filter, values) = InboxAgenda.candidateFilter(window)
+        conditions.add(filter)
+        args.addAll(values)
+      }
     }
     if (!memo && query["photos"] == true) conditions.add("hasImage=1")
     val search = (query["search"] as? String)?.trim().orEmpty()
@@ -93,7 +100,9 @@ internal object InboxQuery {
     }
     val from = " FROM $table$where$group"
     val values = args.toTypedArray()
-    val total = db.rawQuery("SELECT count(*) FROM (SELECT 1$from)", values).use { it.moveToFirst(); it.getInt(0) }
+    val counts = if (room == null) "SELECT count(*),0 FROM (SELECT 1$from)"
+      else "SELECT count(*),sum(state='pending')$from"
+    val (total, roomPending) = db.rawQuery(counts, values).use { it.moveToFirst(); it.getInt(0) to it.getInt(1) }
     val page = requestedPage.coerceAtMost((total - 1).coerceAtLeast(0) / size + 1)
     val limit = " LIMIT $size OFFSET " + ((page - 1) * size)
     if (group.isNotEmpty()) {
@@ -125,6 +134,6 @@ internal object InboxQuery {
       null).use { c ->
       buildList { while (c.moveToNext()) add(mapOf("packageName" to c.getString(0), "name" to c.getString(1))) }
     }
-    return Page(total,page,items=rows,apps=apps)
+    return Page(total,page,items=rows,apps=apps,roomPending=roomPending)
   }
 }
