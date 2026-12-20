@@ -153,18 +153,25 @@ internal data class InboxSettings(
       }
       InboxStore.notifyChanged()
       runCatching { InboxWidgets.refresh(context) }
+      if (read(context).session == null) runCatching { ReminderNotifications.clearInboxAgenda(context) }
+      runCatching { InboxAgendaWidgetProvider.refreshDisplayed(context) }
       Unit
     }
 
     /** Called under ScheduleSerial before exposing or changing any notification records. */
-    fun reconcile(context: Context, db: SQLiteDatabase): InboxSettings {
+    fun reconcile(context: Context, db: SQLiteDatabase, refreshAgenda: Boolean = true): InboxSettings {
       var config = read(context)
-      if (config.session != null && !NotificationSuggestionStore.accessGranted(context)) {
+      val revoked = config.session != null && !NotificationSuggestionStore.accessGranted(context)
+      if (revoked) {
         disable(context)
         config = read(context)
-        InboxStore.notifyChanged()
+        runCatching { ReminderNotifications.clearInboxAgenda(context) }
       }
-      if (config.prune(db, System.currentTimeMillis()) > 0) InboxStore.notifyChanged()
+      if (config.prune(db, System.currentTimeMillis()) > 0 || revoked) {
+        InboxStore.notifyChanged()
+        // Capture refreshes after commit. Do not reopen the DB from inside its transaction.
+        if (refreshAgenda && !db.inTransaction()) runCatching { InboxAgendaWidgetProvider.refreshDisplayed(context) }
+      }
       scheduleCleanup(context, db, config.days)
       return config
     }

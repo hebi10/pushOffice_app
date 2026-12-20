@@ -23,6 +23,9 @@ export function useInbox(query?: InboxRequest) {
   const [result, setData] = useState<{query?: InboxRequest; data: InboxSnapshot}>();
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [archiveAllowed, setArchiveAllowed] = useState(false);
+  // A new search keeps focus. Leaving the screen requires a fresh permission check.
+  useFocusEffect(useCallback(() => () => setArchiveAllowed(false), []));
   const refresh = useRef<() => void>(() => {});
   useFocusEffect(useCallback(() => {
     let revision = 0;
@@ -34,10 +37,12 @@ export function useInbox(query?: InboxRequest) {
       void (query ? Inbox.snapshot(query) : Inbox.snapshot()).then(snapshot => {
         if (revision !== current) return;
         setError(false);
+        setArchiveAllowed(snapshot.accessGranted && snapshot.settings.enabled);
         setData({query, data: snapshot});
       }).catch(() => {
         if (revision !== current) return;
         setData(undefined);
+        setArchiveAllowed(false);
         setError(true);
       }).finally(() => {
         if (revision === current) setRefreshing(false);
@@ -55,7 +60,10 @@ export function useInbox(query?: InboxRequest) {
       clearTimeout(timer);
       timer = setTimeout(read, 100);
     });
-    const state = AppState.addEventListener('change', value => value === 'active' ? read() : suspend());
+    const state = AppState.addEventListener('change', value => {
+      if (value === 'active') read();
+      else { setArchiveAllowed(false); suspend(); }
+    });
     const poll = setInterval(read, 30000);
     return () => {
       refresh.current = () => {};
@@ -65,5 +73,5 @@ export function useInbox(query?: InboxRequest) {
       suspend();
     };
   }, [query]));
-  return { data: result?.query === query ? result?.data : undefined, error, refreshing, refresh: useCallback(() => refresh.current(), []) };
+  return { data: result?.query === query ? result?.data : undefined, archiveAllowed, error, refreshing, refresh: useCallback(() => refresh.current(), []) };
 }

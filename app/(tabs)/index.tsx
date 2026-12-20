@@ -78,7 +78,10 @@ export default function HomeScreen() {
   const [preview,setPreview] = useState(false);
   const enabled = data?.accessGranted && data.settings.enabled && data.settings.packages.length > 0;
   useLayoutEffect(()=>{
-    navigation.setOptions({headerRight:()=> preview ? null : <IconButton name="options-outline" label="앱별 필터" onPress={()=>setChoosing(true)} />});
+    navigation.setOptions({headerRight:()=> preview ? null : <View style={styles.row}>
+      <IconButton name="calendar-outline" label="알림 일정 요약" onPress={()=>router.push('/inbox-agenda')} />
+      <IconButton name="options-outline" label="앱별 필터" onPress={()=>setChoosing(true)} />
+    </View>});
   },[navigation,preview]);
   useEffect(()=>{
     if (error || (data && !enabled)) { setReview(null); setSource(null); setChoosing(false); setChooseSize(false); }

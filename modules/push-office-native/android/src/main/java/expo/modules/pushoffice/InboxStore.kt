@@ -110,6 +110,9 @@ internal object InboxStore {
         if (inserted) {
           storageError = false
           notifyChanged()
+          // Size-based eviction can also remove a candidate when an ordinary message arrives.
+          if (suggestion.kind == "schedule" || settings.maxMB > 0)
+            runCatching { InboxAgendaWidgetProvider.refreshDisplayed(context) }
         }
       }
     } catch (_: android.database.sqlite.SQLiteFullException) {
@@ -149,6 +152,7 @@ internal object InboxStore {
         InboxQuery.read(db, query, grouping = settings.preferredConversations) else InboxQuery.Page()
       mapOf("settings" to settings.toMap(), "accessGranted" to granted, "organized" to organized,
         "items" to page.items, "groups" to page.groups, "apps" to page.apps, "page" to page.page, "total" to page.total,
+        "roomPending" to page.roomPending,
         "itemCount" to android.database.DatabaseUtils.queryNumEntries(db, "inbox_items"),
         "usedBytes" to usage(db), "storageError" to (active && storageError),
         "memos" to if (metadata) memos else page.memos, "sources" to sources)
@@ -246,17 +250,17 @@ internal object InboxStore {
     return id
   }
 
-  internal fun applyChoice(store: ScheduleStore, choice: Map<String, Any?>, cutoff: Long) {
+  internal fun applyChoice(store: ScheduleStore, choice: Map<String, Any?>, cutoff: Long): String? {
     val id = choice.text("id", 36)
     val kind = choice["kind"] as String
     val expected = choice["expectedState"] ?: "pending"
     require(expected == "pending" || (expected == "ignore" && kind != "ignore"))
     val db = store.writableDatabase
-    db.atomic {
+    return db.atomic {
       val row = db.one("inbox_items", id)
       require(row["state"] == expected && (row["receivedAt"] as Long) > cutoff)
       val source = row["sourceApp"] as String
-      when (kind) {
+      val scheduleId = when (kind) {
         "schedule" -> store.createEvent(source, choice.text("title", 120), ScheduleOccurrences.epoch(choice["startAt"]))
         "memo" -> {
           val now = System.currentTimeMillis()
@@ -269,19 +273,21 @@ internal object InboxStore {
             put("createdAt", now)
             put("updatedAt", now)
           })
+          null
         }
-        "ignore" -> Unit
+        "ignore" -> null
         else -> error("정리 유형을 확인해 주세요.")
       }
       check(db.update("inbox_items", ContentValues().apply { put("state", kind) }, "id=?", arrayOf(id)) == 1)
       if (expected == "pending") db.execSQL("UPDATE inbox_stats SET organized=organized+1")
+      scheduleId
     }
   }
 
   fun confirm(context: Context, rows: List<Map<String, Any?>>, sync: () -> Boolean) = ScheduleSerial.withLock {
     val saved = mutableListOf<String>()
     val failed = mutableListOf<String>()
-    var scheduleAdded = false
+    val scheduleIds = mutableMapOf<String, String>()
     require(rows.map { it.text("id", 36) }.toSet().size == rows.size)
     ScheduleStore(context).use { store ->
       val config = InboxSettings.reconcile(context, store.writableDatabase)
@@ -289,18 +295,19 @@ internal object InboxStore {
         val id = choice.text("id", 36)
         try {
           require(config.session != null && NotificationSuggestionStore.accessGranted(context))
-          applyChoice(store, choice, config.cutoff(System.currentTimeMillis()))
+          val scheduleId = applyChoice(store, choice, config.cutoff(System.currentTimeMillis()))
           saved.add(id)
-          if (choice["kind"] == "schedule") scheduleAdded = true
+          if (scheduleId != null) scheduleIds[id] = scheduleId
         } catch (_: Exception) { failed.add(id) }
       }
     }
     if (saved.isNotEmpty()) notifyChanged()
-    val reminderFailed = if (scheduleAdded) {
+    if (saved.isNotEmpty() && scheduleIds.isEmpty()) runCatching { InboxAgendaWidgetProvider.refreshDisplayed(context) }
+    val reminderFailed = if (scheduleIds.isNotEmpty()) {
       ScheduleStore.notifyChanged()
       !sync()
     } else false
-    mapOf("saved" to saved, "failed" to failed, "reminderFailed" to reminderFailed)
+    mapOf("saved" to saved, "failed" to failed, "reminderFailed" to reminderFailed, "scheduleIds" to scheduleIds)
   }
 
   fun editMemo(context: Context, id: String, version: Long, title: String?, body: String?) = ScheduleSerial.withLock {

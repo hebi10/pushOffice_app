@@ -36,7 +36,13 @@ class ReminderReceiver : BroadcastReceiver() {
     try {
       val settings = ReminderSettings.load(context)
       if (!settings.pushEnabled) return
-      if (kind == "briefing") {
+      if (kind == InboxAgendaSettings.KIND) {
+        val now = java.time.ZonedDateTime.now()
+        if (Instant.ofEpochMilli(fired.at).atZone(now.zone).toLocalDate() != now.toLocalDate()) return
+        val message = InboxAgenda.load(context).notification()
+        if (message == null) ReminderNotifications.clearInboxAgenda(context)
+        else post(context, id, message.first, message.second, false, kind)
+      } else if (kind == "briefing") {
         if (settings.dailyBriefingEnabled) {
           val now = System.currentTimeMillis()
           val zone = ZoneId.of(settings.timezone)
@@ -83,7 +89,9 @@ class ReminderReceiver : BroadcastReceiver() {
     builder.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(
       Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
         .setContentTitle("Push Office").setContentText("일정 알림이 있습니다.").build())
-    val launch = ReminderNotifications.openIntent(context, if (canSnooze) id else null, occurrence)
+    val agenda = kind == InboxAgendaSettings.KIND
+    val launch = if (agenda) ReminderNotifications.inboxAgendaIntent(context)
+      else ReminderNotifications.openIntent(context, if (canSnooze) id else null, occurrence)
     builder.setContentIntent(PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
     if (canSnooze) {
       val snooze = PendingIntent.getBroadcast(context, 0, Intent(context, ReminderReceiver::class.java).apply {
@@ -93,7 +101,12 @@ class ReminderReceiver : BroadcastReceiver() {
       }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
       builder.addAction(Notification.Action.Builder(null, "10분 후 다시 알림", snooze).build())
     }
-    manager.notify(ScheduleReminders.notificationTag(id, kind), 1, builder.build())
+    if (agenda) {
+      val now = java.time.ZonedDateTime.now()
+      val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+      builder.setTimeoutAfter(java.time.Duration.between(now, midnight).toMillis().coerceAtLeast(1))
+      manager.notify(kind, ReminderNotifications.INBOX_AGENDA_ID, builder.build())
+    } else manager.notify(ScheduleReminders.notificationTag(id, kind), 1, builder.build())
   }
   companion object {
     const val CHANNEL = "push_office_local_schedules"

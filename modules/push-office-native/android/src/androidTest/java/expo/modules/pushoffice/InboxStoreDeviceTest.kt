@@ -62,6 +62,8 @@ class InboxStoreDeviceTest {
     assertEquals(32, rooms.groups.sumOf { (it["count"] as Number).toInt() })
     val other = InboxQuery.read(db, request + mapOf("mode" to "items","room" to ""))
     assertEquals(ids.first(),other.items.single()["id"])
+    assertEquals(1,other.roomPending)
+    assertEquals(15,InboxQuery.read(db, request + mapOf("mode" to "items", "room" to "1")).roomPending)
     assertEquals(0,InboxQuery.read(db, request + ("search" to "%")).total)
   }
 
@@ -100,6 +102,8 @@ class InboxStoreDeviceTest {
       val detail = archive + mapOf("mode" to "items", "room" to key)
       val last = InboxQuery.read(db, detail + ("page" to 9999))
       assertEquals(32, last.total)
+      assertEquals(31, last.roomPending)
+      assertEquals(1, InboxQuery.read(db, detail + ("photos" to true)).roomPending)
       assertEquals(2, last.page)
       assertEquals(listOf("2", "1"), last.items.map { it["id"] })
       assertEquals("1", InboxQuery.read(db, detail + ("photos" to true)).items.single()["id"])
@@ -149,6 +153,10 @@ class InboxStoreDeviceTest {
       db.execSQL("UPDATE inbox_items SET roomKey='room-a' WHERE roomKey='room-b'")
       assertEquals(4, InboxQuery.read(db, room).total)
       assertEquals(1, InboxQuery.read(db, req).total)
+      val latest = InboxQuery.read(db, req).groups.single()["latest"] as Map<*, *>
+      assertEquals("room-a", latest["roomKey"])
+      assertEquals("유진", latest["roomName"])
+      assertEquals(4, InboxQuery.read(db, room + ("room" to latest["roomKey"])).total)
       add(5, InboxConversation.nameKey(pkg, "유진", "separate-account"))
       assertEquals(3, InboxQuery.read(db, req).total)
       assertEquals(2, InboxQuery.read(db, room).total)

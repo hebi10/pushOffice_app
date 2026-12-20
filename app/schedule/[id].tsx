@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SchedulePickerDialog } from '@/src/components/schedule/SchedulePickerDialog';
 import { archiveRequests } from '@/src/features/inbox/ConversationNavigation';
+import { GoogleScheduleTransfer, useGoogleTransferLabel } from '@/src/features/google';
+import { singleDraft } from '@/src/features/google/calendar';
 import { SchedulePickerField } from '@/src/components/schedule/SchedulePickerField';
 import { EmptyState } from '@/src/components/EmptyState';
 import { ScreenIntro } from '@/src/components/ui/ScreenIntro';
@@ -69,6 +71,8 @@ export default function ScheduleDetail() {
   const [hour, setHour] = useState('00');
   const [minute, setMinute] = useState('00');
   const [pendingDialog, setPendingDialog] = useState<'repeat' | 'delete' | 'invalid-time' | 'completion' | null>(null);
+  const [transferId, setTransferId] = useState<string | null>(null);
+  const transferLabel = useGoogleTransferLabel();
   const [pickerTarget, setPickerTarget] = useState<'start' | 'end'>('start');
 
   const [base, setBase] = useState<ScheduleDoc | null>(null);
@@ -262,6 +266,12 @@ export default function ScheduleDetail() {
             <Text style={[styles.overviewMeta, { color: colors.textSecondary }]}>{scheduleCategoryLabel(category)}</Text>
           </View>
         </View>
+        {singleDraft(id, detail.data) && <>
+          <AssistantButton label={transferLabel(id)} icon="cloud-upload-outline" secondary
+            disabled={editing || detail.isFetching || update.isPending || remove.isPending || complete.isPending}
+            onPress={() => setTransferId(id)} />
+          {dirty && <Text style={[s.caption, { color: colors.textSecondary }]}>Google에 보내려면 먼저 변경 사항을 저장해 주세요.</Text>}
+        </>}
         <AssistantCard title="일정 제목 수정" icon="create-outline">
           {field('제목', title, setTitle)}
           <Text style={[styles.groupCaption, { color: colors.textSecondary }]}>일정 카테고리</Text>
@@ -426,6 +436,7 @@ export default function ScheduleDetail() {
         </View>
       </ScrollView>
 
+      {transferId === id && <GoogleScheduleTransfer scheduleId={id} close={() => setTransferId(null)} />}
       <SchedulePickerDialog
         visible={dateOpen}
         title={pickerTarget === 'start' ? '시작 날짜 선택' : '종료 날짜 선택'}

@@ -17,16 +17,22 @@ export type InboxMemo = {
 };
 export type InboxChoice = { id: string; kind: InboxKind; title: string; startAt?: number | null; expectedState?: 'pending' | 'ignore' };
 export type InboxRequest = {
+  agendaDays?: 1|3|7|14;
   mode: 'settings' | 'home' | 'apps' | 'rooms' | 'items' | 'memos'; source?: string | null; room?: string | null;
   page?: number; size?: number; filter?: 'all' | 'schedule' | 'memo'; photos?: boolean; search?: string;
 };
 export type InboxSnapshot = {
+  roomPending?: number;
   groups: { latest: InboxItem; count: number; pending: number; hasRooms: boolean }[];
   apps: InboxApp[]; total: number; page: number; itemCount: number; usedBytes: number; storageError: boolean;
   items: InboxItem[]; memos: InboxMemo[]; settings: InboxSettings; accessGranted: boolean;
   organized: number; sources: Record<string, string>;
 };
-export type InboxResult = { saved: string[]; failed: string[]; reminderFailed: boolean };
+export type InboxResult = {
+  saved: string[]; failed: string[]; reminderFailed: boolean;
+  // Older Android builds return notification IDs only. Never guess the schedule ID.
+  scheduleIds?: Record<string,string>;
+};
 export type InboxApp = { packageName: string; name: string };
 
 declare class InboxNativeModule extends NativeModule<{ inboxChanged: () => void; inboxWidget: () => void }> {

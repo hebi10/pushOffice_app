@@ -60,6 +60,15 @@ class ReminderScheduler(private val context: Context) {
       val briefing = ReminderLifecycle.choose(read("daily", "briefing"), "daily", "briefing", version(settings), next.toInstant().toEpochMilli())!!
       wanted.add(key(briefing.id, briefing.kind)); attempt { reserve(briefing) }
     }
+    val agenda = InboxAgenda.settings(context)
+    val previous = read(InboxAgendaSettings.ID, InboxAgendaSettings.KIND)
+    val summary = agenda.reserve(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()), settings.pushEnabled, previous)
+    if (summary != null) {
+      wanted.add(key(summary.id, summary.kind))
+      attempt { reserve(summary) }
+    } else if (previous != null || agenda.enabled) {
+      attempt { ReminderNotifications.clearInboxAgenda(context) }
+    }
     reservations.all.keys.filter { it !in wanted }.forEach { identity ->
       attempt {
         val obsolete = readKey(identity)
@@ -103,6 +112,10 @@ class ReminderScheduler(private val context: Context) {
     val versions = if (kind == "briefing") {
       if (!settings.dailyBriefingEnabled || id != "daily") return@withLock null
       setOf(version(settings))
+    } else if (kind == InboxAgendaSettings.KIND) {
+      val agenda = InboxAgenda.settings(context)
+      if (!agenda.enabled || id != InboxAgendaSettings.ID) return@withLock null
+      setOf(agenda.version(ZoneId.systemDefault()))
     } else {
       val record = ScheduleStore(context).use { it.get(id) } ?: return@withLock null
       if (!ScheduleReminders.enabled(record)) return@withLock null

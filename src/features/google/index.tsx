@@ -1,17 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AssistantButton, AssistantTextField } from '@/src/components/AssistantUI';
 import { AppDialog } from '@/src/components/ui/AppDialog';
+import { showToast } from '@/src/components/ui/toast';
 import { SettingsActionRow, SettingsGroup, SettingsNote, SettingsToggleRow } from '@/src/components/settings/SettingsUI';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { uiRadii, uiSizes, uiSpacing, uiTypography } from '@/src/lib/designTokens';
 import { dayjs } from '@/src/lib/time';
 import type { ScheduleDoc } from '@/src/types';
-import { useSchedules } from '../schedules';
+import { useScheduleDetail, useSchedules } from '../schedules';
+import { archiveRequests } from '../inbox/ConversationNavigation';
 import { Inbox } from '../inbox/native';
-import { draftFor, forSelection, type Draft } from './calendar';
+import { draftFor, forSelection, quickTitles, singleDraft, singleTransferStep, transferActions, type Draft } from './calendar';
 import { connect, disconnect, login, send, stopWriting, sync, useGoogleState } from './session';
 
 export { isGoogleEvent, useGoogleCalendar } from './session';
@@ -41,6 +43,136 @@ function describe(item:Draft) {
   if (item.allDay) return dayjs(item.start).format('YYYY.MM.DD')+' – '+dayjs(item.end).subtract(1,'day').format('YYYY.MM.DD')+' 종일';
   return dayjs(item.start).tz(item.zone).format('YYYY.MM.DD HH:mm')+' – '+
     dayjs(item.end).tz(item.zone).format('YYYY.MM.DD HH:mm')+' ('+item.zone+')';
+}
+
+function accessPrompts(email?:string) {
+  return {
+    login:{
+      title:'Google로 로그인할까요?',
+      message:'선택한 Google 계정의 이름, 이메일, 계정 식별자로 로그인해요. 처음 로그인하면 Push Office 계정이 만들어져요. 캘린더 접근은 별도로 선택할 수 있어요. 로그인하지 않아도 기기 일정과 메모를 사용할 수 있어요.',
+      confirmLabel:'동의하고 로그인',cancelLabel:'기기에서만 사용',
+    },
+    read:{
+      title:'Google 일정 읽기를 허용할까요?',
+      message:email+' 계정의 캘린더 일정을 볼 권한을 요청합니다. 기본 달력과 기존 Push Office 전용 달력의 제목과 날짜·시간을 불러와 기기 일정과 함께 표시해요. 달력을 열거나 동기화할 때 조회합니다. 기기 일정 전송은 따로 허용해야 해요.',
+      confirmLabel:'읽기 허용',cancelLabel:'나중에',
+    },
+  };
+}
+
+function WritePermission({visible,email,count,busy,confirm,cancel}:{
+  visible:boolean; email:string; count:number; busy:boolean; confirm:()=>void; cancel:()=>void;
+}) {
+  return <AppDialog visible={visible} title="전용 달력에 쓰기를 허용할까요?"
+    message={email+' 계정에 Push Office 전용 달력을 만들고 그 안의 일정을 관리할 권한을 요청합니다. 기본 달력은 변경하지 않아요.\n\n동의하면 확인한 '+count+'건의 제목, 날짜와 시간, 중복 방지용 ID를 Google에 보내 등록하거나 수정합니다. 이후에도 직접 선택하고 확인한 일정만 보내요. 거절해도 일정 읽기는 유지됩니다.'}
+    confirmLabel="허용하고 보내기" cancelLabel="읽기만 유지" confirmDisabled={busy}
+    onConfirm={confirm} onDismiss={cancel} />;
+}
+
+const replacementNotice='기존 전용 달력을 찾지 못했어요. 전송을 확정하면 새 전용 달력을 만들고 선택한 일정을 새로 등록합니다. 기존 달력과의 연결은 끊어집니다.';
+
+export function useGoogleTransferLabel() {
+  const {account,registry}=useGoogleState();
+  const actions=useMemo(()=>transferActions(!!account?.connected,registry),[account?.connected,registry]);
+  return (id:string)=>{
+    const action=actions.get(id);
+    if (action==='retry') return 'Google 캘린더에 다시 보내기';
+    if (action==='update') return 'Google에 저장한 일정 수정';
+    return 'Google 캘린더에 저장';
+  };
+}
+
+export function GoogleScheduleTransfer({scheduleId,visible=true,close}:{
+  scheduleId:string; visible?:boolean; close:()=>void;
+}) {
+  const detail=useScheduleDetail(scheduleId);
+  const session=useGoogleState();
+  useEffect(()=>archiveRequests.hold(),[]);
+  const draft=singleDraft(scheduleId,detail.data);
+  if (!draft || detail.isError) {
+    return <AppDialog visible={visible} title="Google 캘린더에 저장" showCancel={false} confirmLabel="닫기"
+      message={detail.isLoading?'기기 일정을 불러오는 중입니다.':detail.isError?'기기 일정을 불러오지 못했어요. 다시 시도해 주세요.':
+        '일정이 없거나 전송할 수 없는 일정입니다. 반복 일정과 예외 회차가 있는 원본은 기기에서 관리해 주세요.'}
+      onDismiss={close} onConfirm={close} />;
+  }
+  const {account,registry}=session;
+  // Discard typed text and any open permission dialog if the owner or saved event changes.
+  const key=JSON.stringify([account?.uid,account?.subject,draft.id,draft.revision,registry.missing?registry.calendar:null]);
+  return <SingleEventForm key={key} draft={draft} session={session} visible={visible} close={close} />;
+}
+
+function SingleEventForm({draft,session,visible,close}:{
+  draft:Draft; session:ReturnType<typeof useGoogleState>; visible:boolean; close:()=>void;
+}) {
+  const {colors}=useTheme();
+  const {account,registry,busy,message}=session;
+  const [title,setTitle]=useState('');
+  const [askWrite,setAskWrite]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const locked=useRef(false);
+  const replacement=registry.missing?registry.calendar:undefined;
+  const linked=!replacement && registry.links.some(link=>link.local===draft.id);
+  const step=singleTransferStep(account,draft,title);
+  const dismiss=()=>{if (!locked.current && !busy) close();};
+  async function confirm(accepted=false) {
+    if (!visible || busy || locked.current) return;
+    const action=singleTransferStep(account,draft,title,accepted);
+    if (action.kind==='invalid') return;
+    if (action.kind==='write') {setAskWrite(true);return;}
+    locked.current=true;
+    setAskWrite(false);
+    setFailed(false);
+    try {
+      if (action.kind==='login') setFailed(!await login());
+      else if (account && action.kind==='read') setFailed(!await connect(account.subject));
+      else if (account && action.kind==='send') {
+        const ok=await send(account.subject,[action.draft],replacement,accepted);
+        if (ok) {
+          close();
+          showToast('Google 캘린더에 일정 1건을 저장했어요.');
+        } else setFailed(true);
+      }
+    } finally { locked.current=false; }
+  }
+  if (step.kind==='login' || step.kind==='read') {
+    const prompt=accessPrompts(account?.email)[step.kind];
+    return <AppDialog visible={visible} {...prompt} confirmDisabled={busy}
+      message={prompt.message+'\n\n취소해도 기기에 저장한 일정은 남아요.'+(failed && message?'\n\n'+message:'')}
+      onConfirm={()=>void confirm()} onDismiss={dismiss} />;
+  }
+  if (!account) return null;
+  const secondary=[uiTypography.body,{color:colors.textSecondary}];
+  return <Modal visible={visible} animationType="slide" onRequestClose={dismiss}>
+    <SafeAreaView style={[styles.sheet,{backgroundColor:colors.background}]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        <Text accessibilityRole="header" style={[uiTypography.dialogTitle,{color:colors.text}]}>Google 캘린더에 저장</Text>
+        <View style={[styles.choice,{backgroundColor:colors.surface,borderColor:colors.surfaceBorder}]}>
+          <Text style={[uiTypography.body,{color:colors.text}]}>{account.email}</Text>
+          <Text style={secondary}>Push Office 전용 달력 · {linked?'1건 수정':'1건 등록'}</Text>
+          <Text style={[uiTypography.body,{color:colors.text}]}>{describe(draft)}</Text>
+        </View>
+        {replacement && <Text accessibilityRole="alert" style={secondary}>{replacementNotice}</Text>}
+        <AssistantTextField label="Google에 보낼 제목" placeholder="제목을 입력하거나 아래에서 선택하세요" maxLength={120}
+          editable={!busy} value={title} onChangeText={value=>{setTitle(value);setFailed(false);}} />
+        <View style={styles.row}>
+          {quickTitles.map(label=><Pressable key={label} accessibilityRole="button"
+            disabled={busy} accessibilityState={{selected:title===label,disabled:busy}}
+            accessibilityHint="보낼 제목에 입력" onPress={()=>{setTitle(label);setFailed(false);}}
+            style={[styles.quickTitle,{borderColor:colors.surfaceBorder,backgroundColor:title===label?colors.primary:colors.surface}]}>
+            <Text style={[uiTypography.button,{color:title===label?colors.onPrimary:colors.text}]}>{label}</Text>
+          </Pressable>)}
+        </View>
+        <Text style={secondary}>확인한 제목과 {draft.allDay?'날짜':'날짜·시간·시간대'}, 중복 방지용 ID를 보냅니다. 알림 원문과 사진, 메모는 보내지 않아요.</Text>
+        {step.kind==='invalid' && !!title.trim() && <Text accessibilityRole="alert" style={[uiTypography.body,{color:colors.danger}]}>{step.message}</Text>}
+        {failed && message && <Text accessibilityRole="alert" style={[uiTypography.body,{color:colors.danger}]}>{message}</Text>}
+        <AssistantButton icon="cloud-upload-outline" label={replacement?'새 달력에 1건 등록':linked?'Google 일정 1건 수정':'Google에 1건 저장'}
+          busy={busy} disabled={step.kind==='invalid'} onPress={()=>void confirm()} />
+        <AssistantButton icon="close" secondary label="닫기" disabled={busy} onPress={dismiss} />
+      </ScrollView>
+      <WritePermission visible={askWrite} email={account.email} count={1} busy={busy}
+        confirm={()=>void confirm(true)} cancel={()=>setAskWrite(false)} />
+    </SafeAreaView>
+  </Modal>;
 }
 
 function SendPanel({subject,email,close}:{subject:string;email:string;close:()=>void}) {
@@ -90,7 +222,7 @@ function SendPanel({subject,email,close}:{subject:string;email:string;close:()=>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={[uiTypography.dialogTitle,{color:colors.text}]}>{preview?'전송 내용 확인':'보낼 일정 선택'}</Text>
         <Text style={[uiTypography.body,{color:colors.text}]}>{email} · Push Office 전용 달력</Text>
-        {replacement?<Text accessibilityLiveRegion="polite" style={[uiTypography.body,{color:colors.text}]}>기존 전용 달력을 찾지 못했어요. 전송을 확정하면 새 전용 달력을 만들고 선택한 일정을 새로 등록합니다. 기존 달력과의 연결은 끊어집니다.</Text>:null}
+        {replacement?<Text accessibilityLiveRegion="polite" style={[uiTypography.body,{color:colors.text}]}>{replacementNotice}</Text>:null}
         <Text style={[uiTypography.body,{color:colors.textSecondary}]}>선택한 일정의 제목과 날짜·시간만 전송합니다. 메모와 알림 원문은 보내지 않습니다. 종료 시간이 없으면 1시간으로 표시하며, 종일 일정은 날짜만 보냅니다. 전송용 제목은 여기서 바꿀 수 있어요.</Text>
         <Text style={[uiTypography.caption,{color:colors.textSecondary}]}>반복 일정과 예외 회차가 있는 원본은 기기에만 유지합니다. 기기에서 삭제해도 Google에 등록한 일정은 남습니다.</Text>
         {message?<Text accessibilityLiveRegion="polite" style={[uiTypography.body,{color:colors.text}]}>{message}</Text>:null}
@@ -120,10 +252,8 @@ function SendPanel({subject,email,close}:{subject:string;email:string;close:()=>
           label={preview && replacement?'새 달력에 '+chosen.size+'건 등록':String(chosen.size)+(preview?'건 Google에 보내기':'건 미리보기')} onPress={()=>confirm()} />
         <AssistantButton icon="arrow-back-outline" disabled={busy} label={preview?'다시 선택':'기기에만 유지'} secondary onPress={()=>preview?setPreview(false):close()} />
       </ScrollView>
-      <AppDialog visible={askWrite} title="전용 달력에 쓰기를 허용할까요?"
-        message={email+' 계정에 Push Office 전용 달력을 만들고 그 안의 일정을 관리할 권한을 요청합니다. 기본 달력은 변경하지 않아요.\n\n동의하면 확인한 '+selected.length+'건의 제목, 날짜와 시간, 중복 방지용 ID를 Google에 보내 등록하거나 수정합니다. 이후에도 직접 선택하고 확인한 일정만 보내요. 거절해도 일정 읽기는 유지됩니다.'}
-        confirmLabel="허용하고 보내기" cancelLabel="읽기만 유지" confirmDisabled={busy}
-        onConfirm={()=>confirm(true)} onDismiss={()=>setAskWrite(false)} />
+      <WritePermission visible={askWrite} email={email} count={selected.length} busy={busy}
+        confirm={()=>confirm(true)} cancel={()=>setAskWrite(false)} />
     </SafeAreaView>
   </Modal>;
 }
@@ -136,16 +266,7 @@ export function GoogleAccountPanel() {
   const connected=account?.connected;
   const details=registry.synced?'마지막 동기화 '+dayjs(registry.synced).format('M월 D일 HH:mm'):'동기화 기록 없음';
   const dialogs={
-    login:{
-      title:'Google로 로그인할까요?',
-      message:'선택한 Google 계정의 이름, 이메일, 계정 식별자로 로그인해요. 처음 로그인하면 Push Office 계정이 만들어져요. 캘린더 접근은 별도로 선택할 수 있어요. 로그인하지 않아도 기기 일정과 메모를 사용할 수 있어요.',
-      confirmLabel:'동의하고 로그인',cancelLabel:'기기에서만 사용',
-    },
-    read:{
-      title:'Google 일정 읽기를 허용할까요?',
-      message:account?.email+' 계정의 캘린더 일정을 볼 권한을 요청합니다. 기본 달력과 기존 Push Office 전용 달력의 제목과 날짜·시간을 불러와 기기 일정과 함께 표시해요. 달력을 열거나 동기화할 때 조회합니다. 기기 일정 전송은 따로 허용해야 해요.',
-      confirmLabel:'읽기 허용',cancelLabel:'나중에',
-    },
+    ...accessPrompts(account?.email),
     stop:{
       title:'이 기기에서 쓰기를 중지할까요?',
       message:'쓰기 동의와 전송 대기 목록만 지웁니다. 다음 전송 전에 다시 동의를 받아요. 일정 읽기는 유지됩니다. Google에 부여한 권한까지 철회하려면 Google 일정 읽기를 꺼 주세요.',
@@ -177,7 +298,7 @@ export function GoogleAccountPanel() {
           value={!!connected} disabled={busy} onValueChange={enabled=>setPanel(enabled?'read':'disconnect')} />
         {connected?<><SettingsActionRow icon="sync-outline" title="수동 동기화" description="Google 일정을 다시 불러옵니다." busy={busy} onPress={()=>void sync(account.subject)} />
           <SettingsActionRow icon="cloud-upload-outline" title="선택한 일정 보내기" busy={busy}
-            description={!account.writeAllowed?'현재 읽기 전용입니다. 처음 보낼 때 쓰기 권한을 요청해요.':registry.pending.length?'전송 대기 '+registry.pending.length+'건 · 다시 선택해 확인하세요.':'새 일정이나 변경한 일정을 직접 선택하세요.'}
+            description={!account.writeAllowed?'알림을 일정으로 저장한 직후에도 보낼 수 있어요. 처음 보낼 때 전용 달력 쓰기 권한을 요청해요.':registry.pending.length?'전송 대기 '+registry.pending.length+'건 · 다시 선택해 확인하세요.':'알림 정리 완료 화면이나 일정 상세에서도 한 건씩 보낼 수 있어요.'}
             onPress={()=>setPanel('send')} />
           {account.writeAllowed?<SettingsActionRow icon="lock-closed-outline" title="이 기기에서 쓰기 중지"
             description="일정 읽기만 유지합니다." busy={busy} onPress={()=>setPanel('stop')} />:null}</>:null}
@@ -213,5 +334,7 @@ const styles=StyleSheet.create({
   content:{padding:uiSpacing.md,gap:uiSpacing.md},
   row:{flexDirection:'row',flexWrap:'wrap',gap:uiSpacing.sm,alignItems:'center',paddingVertical:uiSpacing.sm,paddingHorizontal:uiSpacing.xs,minHeight:48},
   grow:{flex:1,minWidth:112,gap:uiSpacing.xxs},
+  quickTitle:{flexGrow:1,minHeight:48,minWidth:64,alignItems:'center',justifyContent:'center',
+    borderRadius:uiRadii.field,borderWidth:uiSizes.borderWidth,paddingHorizontal:uiSpacing.sm},
   choice:{padding:uiSpacing.xs,borderWidth:1,borderRadius:10,gap:uiSpacing.xs},
 });
