@@ -64,6 +64,16 @@ test('replacing 30 rows cannot skip a whole page during a single gesture',()=>{
   assert.equal(room.shouldRecoverPosition(rows,anchor,visible(48,54),false),true);
   assert.equal(room.shouldRecoverPosition(rows,anchor,new Set(),true),false);
 });
+test('a head trim saves the old visible ID before Android can report the replacement rows',()=>{
+  const before=page(range(151,52),true,false);
+  const after=room.joinRoomPage(before,page(range(51,22),true,true),'older');
+  assert.equal(room.trimmedRoomAnchor(before,after,'58'),'58');
+  assert.equal(room.trimmedRoomAnchor(before,after,null),'52');
+  assert.equal(room.trimmedRoomAnchor(before,after,'151'),'52');
+  assert.equal(room.trimmedRoomAnchor(page(range(151,122),true,false),before,'123'),undefined);
+  assert.equal(room.trimmedRoomAnchor(after,before,'94'),undefined);
+  assert.equal(room.trimmedRoomAnchor(before,{...after,accessGranted:false},'58'),undefined);
+});
 test('the first, middle and final windows expose only the edges with more messages',()=>{
   for(const [older,newer] of [[false,false],[true,false],[true,true],[false,true]]) {
     const data=page([3,2,1],older,newer);

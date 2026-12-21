@@ -33,6 +33,15 @@ export function queueRoomEdge(previous: PendingEdge | undefined, side: RoomEdge,
 
 const WINDOW_SIZE = 100;
 
+/** Pick a retained message before replacing the data. Android may report old view tokens for new cells. */
+export function trimmedRoomAnchor(before: InboxSnapshot, after: InboxSnapshot, visibleId: string | null) {
+  if (!after.accessGranted || !after.settings.enabled || !after.items.length) return;
+  const removed = before.items.findIndex(item=>item.id === after.items[0].id);
+  if (removed <= 0) return;
+  const retained = before.items.slice(removed);
+  return retained.find(item=>item.id === visibleId)?.id ?? retained[retained.length-1]?.id;
+}
+
 /** A normal fling may leave the old bubble behind. A whole discarded page is a layout shift. */
 export function shouldRecoverPosition(items: InboxItem[], anchor: number, visible: ReadonlySet<string>, moving: boolean) {
   if (anchor < 0 || !items[anchor] || visible.has(items[anchor].id)) return false;
