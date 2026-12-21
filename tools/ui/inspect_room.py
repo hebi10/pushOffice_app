@@ -27,7 +27,7 @@ ROOM_ROWS = 151
 ARCHIVE_ROWS = 100000
 COUNT_LABEL = f"전체 {ROOM_ROWS}건"
 WIDTH, HEIGHT, DENSITY = 900, 2100, 420  # 343 dp, narrow layout
-REPORT = {"complete": False, "synthetic": True, "captures": [], "scroll": []}
+REPORT = {"complete": False, "synthetic": True, "captures": [], "scroll": [], "scrollJumps": []}
 
 
 class CheckFailed(Exception):
@@ -236,6 +236,7 @@ def scroll_to_row(older, target, evidence):
     action = "older" if older else "newer"
     REPORT["stage"] = evidence
     swipes = 0
+    previous = []
     for _ in range(48):
         nodes = screen()
         if not nodes:
@@ -247,8 +248,21 @@ def scroll_to_row(older, target, evidence):
                         for value in contents), "Manual loading or retry appeared")
         rows = sorted({int(n) for value in contents for n in re.findall(r"R(\d{3})", value)
                        if find(nodes, "R" + n, part=True)})
-        REPORT["scroll"].append({"stage": evidence, "direction": action, "swipes": swipes, "visible": rows})
-        if swipes and rows and ((older and rows[0] <= target) or (not older and rows[-1] >= target)):
+        if not rows:
+            # Re-read the same position so each comparison spans exactly one swipe.
+            time.sleep(0.4)
+            continue
+        sample = {"stage": evidence, "direction": action, "swipes": swipes, "visible": rows}
+        REPORT["scroll"].append(sample)
+        if previous:
+            # Count only unseen rows strictly between the two visible ranges, in either direction.
+            skipped = max(0, previous[0] - rows[-1] - 1, rows[0] - previous[-1] - 1)
+            limit = max(8, len(previous), len(rows))
+            sample.update(skippedRows=skipped, allowedRows=limit)
+            if skipped > limit:
+                REPORT["scrollJumps"].append({**sample, "previousVisible": previous})
+        previous = rows
+        if swipes and ((older and rows[0] <= target) or (not older and rows[-1] >= target)):
             require(find(nodes, COUNT_LABEL), "The room count changed while scrolling")
             row = rows[0] if older else rows[-1]
             capture(evidence, f"R{row:03}", part=True)
@@ -408,13 +422,16 @@ def main():
                 inspect(first)
             finally:
                 adb("shell", "cmd", "notification", "disallow_listener", LISTENER)
+        # Finish the independent screen checks and cleanup before rejecting a jump.
+        REPORT["stage"] = "scroll continuity"
+        require(not REPORT["scrollJumps"], "Skipped more than one screen in a swipe. See scrollJumps.")
         REPORT.update(complete=True, stage="done")
     except Exception as exc:
         # Never upload raw logs, the database, configuration or a different app's screen.
         REPORT["failure"] = str(exc) if isinstance(exc, CheckFailed) else type(exc).__name__
         print("Failed", REPORT["stage"], REPORT["failure"], flush=True)
         try:
-            if REPORT["stage"] != "revision and isolated emulator" and screen():
+            if REPORT["stage"] not in ("revision and isolated emulator", "scroll continuity") and screen():
                 (OUT / "failure.png").write_bytes(adb("exec-out", "screencap", "-p"))
         except (subprocess.SubprocessError, OSError):
             pass
