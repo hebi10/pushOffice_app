@@ -1,10 +1,12 @@
 import type { InboxItem } from './native';
+import type { RoomDates } from './roomDates';
 
 export type Archive = {
   view: 'apps' | 'memos' | 'rooms' | 'items';
   page: number;
   search: string | null;
   photos: boolean;
+  dates?: RoomDates;
   anchorId?: string;
   beforeSearch?: {id:string; photos:boolean};
   app?: { packageName: string; name: string; canGroup: boolean; groupingEnabled: boolean };
@@ -23,13 +25,15 @@ export function archiveRequest(screen: Archive) {
     source: screen.app?.packageName ?? null,
     room: screen.room?.key ?? null,
     search, photos: screen.photos, page: screen.page, size: 30,
+    ...(screen.room && screen.search !== null && screen.dates ? screen.dates : {}),
     ...(screen.room && screen.anchorId ? {anchorId:screen.anchorId, direction:'around' as const} : {}),
   };
 }
 
-export function changeArchive(screen: Archive, filter: Partial<Pick<Archive, 'search' | 'photos' | 'view'>>): Archive {
+export function changeArchive(screen: Archive, filter: Partial<Pick<Archive, 'search' | 'photos' | 'view' | 'dates'>>): Archive {
   const next = { ...screen, ...filter, page: 1 };
   delete next.anchorId;
+  if (!next.room || next.search === null) delete next.dates;
   return next;
 }
 

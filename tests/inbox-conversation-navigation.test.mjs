@@ -171,3 +171,21 @@ test('a search restores the previous bubble only for the same photo scope',()=>{
   assert.equal(archiveRequest(archiveBack(changeArchive(search,{photos:true}))).anchorId,undefined);
   assert.equal(archiveRequest(changeArchive(view,{photos:true})).anchorId,undefined);
 });
+
+test('received-day filters combine with photos and words only while searching this room',()=>{
+  const dates={fromDay:'2026-12-18',throughDay:'2026-12-20'};
+  const view=navigation.beginArchiveSearch(navigation.archiveDestination(found),'before');
+  const selected=changeArchive(view,{dates});
+  assert.equal(archiveRequest(selected).fromDay,'2026-12-18');
+  assert.equal(archiveRequest(selected).search,'');
+  const filtered=changeArchive(selected,{search:'  회의 ',photos:true});
+  assert.deepEqual(archiveRequest(filtered),{mode:'items',source:kakao.packageName,room:'account-A',
+    search:'회의',photos:true,page:1,size:30,fromDay:'2026-12-18',throughDay:'2026-12-20'});
+  const cleared=archiveRequest(changeArchive(filtered,{dates:undefined}));
+  assert.equal(cleared.fromDay,undefined);
+  assert.equal(cleared.photos,true);
+  assert.equal(cleared.search,'회의');
+  assert.equal(archiveBack(filtered).dates,undefined);
+  assert.equal(archiveRequest(archiveBack(filtered)).throughDay,undefined);
+  assert.equal(archiveRequest({...home,dates,search:''}).fromDay,undefined);
+});
