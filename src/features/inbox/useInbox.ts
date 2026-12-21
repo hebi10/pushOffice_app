@@ -67,7 +67,7 @@ export function useInbox(query?: InboxRequest) {
       if (side) setEdge({loading:side});
       else setRefreshing(true);
       try {
-        let snapshot = await Inbox.snapshot(request);
+        let snapshot = await (request ? Inbox.snapshot(request) : Inbox.snapshot());
         if (revision !== current) return;
         let checkId: string | undefined;
         // An expired edge cannot be merged. Re-read around the still visible message, or restart.
