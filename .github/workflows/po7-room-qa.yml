@@ -1,0 +1,93 @@
+name: Push Office PO7 chat QA
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: push-office-po7-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  room:
+    if: github.repository == 'hebi10/pushOffice_app' && github.head_ref == 'codex/po7-chat-qa' && github.event.pull_request.head.repo.full_name == github.repository
+    name: Chat tests and API 35 device evidence
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      PREVIEW_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check hosted runner and exact head revision
+        run: |
+          test "${{ runner.environment }}" = "github-hosted"
+          test "$(git rev-parse HEAD)" = "$PREVIEW_SHA"
+          mkdir -p po7-report
+          echo "$PREVIEW_SHA" > po7-report/revision.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npx --no-install eslint app src plugins tests
+      - run: npx --no-install expo export --platform android --output-dir dist-ui-check
+      - run: npx --no-install expo prebuild --platform android --clean --no-install
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/push-office/gradle-8.14.3-bin.zip
+          key: push-office-gradle-8.14.3-bd711022-v1
+      - run: bash .github/ci/bootstrap-gradle.sh
+      - name: Kotlin unit tests and emulator debug APK
+        working-directory: android
+        run: |
+          bash ../.github/ci/retry-gradle-resolution.sh ./gradlew -I ../.github/ci/kotlin-compiler-mirror.init.gradle \
+            :push-office-native:testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2 \
+            '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g' \
+            -Pkotlin.compiler.execution.strategy=in-process -PreactNativeArchitectures=x86_64
+          test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Prepare the hosted emulator and image checks
+        run: |
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the selected device tests and inspect the installed chat screen
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PO7_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -timezone Asia/Seoul
+          disable-animations: true
+          script: bash tools/ui/po7_room_qa.sh
+      - name: Keep test results and synthetic screen evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PushOffice-PO7-api35-${{ github.event.pull_request.head.sha }}
+          path: |
+            po7-report/
+            po7-screen/
+            modules/push-office-native/android/build/test-results/testDebugUnitTest/TEST-*.xml
+            modules/push-office-native/android/build/reports/androidTests/connected/**
+            modules/push-office-native/android/build/outputs/androidTest-results/connected/**
+          if-no-files-found: error
+          retention-days: 7
