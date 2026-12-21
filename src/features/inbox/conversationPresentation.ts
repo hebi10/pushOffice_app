@@ -33,6 +33,17 @@ export function queueRoomEdge(previous: PendingEdge | undefined, side: RoomEdge,
 
 const WINDOW_SIZE = 100;
 
+/** A normal fling may leave the old bubble behind. A whole discarded page is a layout shift. */
+export function shouldRecoverPosition(items: InboxItem[], anchor: number, visible: ReadonlySet<string>, moving: boolean) {
+  if (anchor < 0 || !items[anchor] || visible.has(items[anchor].id)) return false;
+  if (!moving) return true;
+  let distance = Infinity;
+  for (let i = 0; i < items.length; i++) {
+    if (visible.has(items[i].id)) distance = Math.min(distance, Math.abs(i - anchor));
+  }
+  return Number.isFinite(distance) && distance > Math.max(10, 2 * visible.size);
+}
+
 export function edgeRequest(data: InboxSnapshot, direction: RoomEdge) {
   const older = direction === 'older';
   const boundary = data.items[older ? data.items.length - 1 : 0];

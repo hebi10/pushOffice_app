@@ -52,6 +52,18 @@ const page=(ids,hasOlder,hasNewer)=>({
   accessGranted:true,settings:{enabled:true,preferredConversations:true},
 });
 const range=(hi,lo)=>Array.from({length:hi-lo+1},(_,i)=>hi-i);
+test('replacing 30 rows cannot skip a whole page during a single gesture',()=>{
+  const rows=page(range(115,16),true,true).items;
+  const visible=(lo,hi)=>new Set(range(hi,lo).map(String));
+  const anchor=rows.findIndex(row=>row.id==='57');
+  // API 35 trace: R055–R060 jumped to R019–R026 when the first 30 rows were trimmed.
+  assert.equal(room.shouldRecoverPosition(rows,anchor,visible(19,26),true),true);
+  assert.equal(room.shouldRecoverPosition(rows,anchor,visible(85,91),true),true);
+  assert.equal(room.shouldRecoverPosition(rows,anchor,visible(48,54),true),false);
+  assert.equal(room.shouldRecoverPosition(rows,anchor,visible(55,60),false),false);
+  assert.equal(room.shouldRecoverPosition(rows,anchor,visible(48,54),false),true);
+  assert.equal(room.shouldRecoverPosition(rows,anchor,new Set(),true),false);
+});
 test('the first, middle and final windows expose only the edges with more messages',()=>{
   for(const [older,newer] of [[false,false],[true,false],[true,true],[false,true]]) {
     const data=page([3,2,1],older,newer);
