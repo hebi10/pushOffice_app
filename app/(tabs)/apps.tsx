@@ -107,8 +107,7 @@ export default function AppsScreen() {
         setArchive(current=>syncGroupingPreference(current,enabled));
         return;
       }
-      const ids = new Set(data.items.map(row => row.id));
-      setDetail(current => current && !ids.has(current.id) ? null : current);
+      setDetail(current => current ? data.items.find(row => row.id === current.id) ?? null : null);
     }
   },[data,error,examples,app,reset,pending]);
   const toggleSearch=useCallback(()=>{

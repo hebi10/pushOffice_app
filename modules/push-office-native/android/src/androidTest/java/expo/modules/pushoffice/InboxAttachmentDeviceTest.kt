@@ -82,7 +82,7 @@ class InboxAttachmentDeviceTest {
   @Test fun aPlainIconOrUnrelatedPromotionCannotBecomeAChatPhoto() {
     val bitmap = Bitmap.createBitmap(360, 240, Bitmap.Config.ARGB_8888)
     try {
-      val n = NotificationCompat.Builder(context, "synthetic-chat").setLargeIcon(bitmap).build()
+      val n = NotificationCompat.Builder(context, "synthetic-chat").setWhen(20L).setLargeIcon(bitmap).build()
       assertNull(images.resolve("com.test", read(n)))
       n.extras.putParcelable(Notification.EXTRA_PICTURE, bitmap)
       n.category = Notification.CATEGORY_PROMO
@@ -199,6 +199,50 @@ class InboxAttachmentDeviceTest {
       assertNotNull(direct.uri)
       assertNull(direct.picture)
       assertNull(images.resolve("com.test", direct))
+    } finally { bitmap.recycle() }
+  }
+
+  @Test fun aRepostedBigPictureMustStillBeWithinConsentAndRetention() {
+    val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+    val pkg = "com.kakao.talk"
+    val postedAt = 8 * InboxSettings.DAY
+    val settings = InboxSettings("s", setOf(pkg), emptySet(), 7, 10L, optionsConfirmed = true)
+    val cutoff = settings.cutoff(postedAt)
+    val n = NotificationCompat.Builder(context, "synthetic-chat").setCategory(Notification.CATEGORY_MESSAGE).build()
+    n.extras.putParcelable(Notification.EXTRA_PICTURE, bitmap)
+    fun collect(at: Long): InboxAttachment.Extra {
+      n.`when` = at
+      return images.collect(n, pkg, null, "가족", "사진", emptySet(), false, true, settings.since,
+        postedAt, cutoff)
+    }
+    try {
+      assertNull(collect(cutoff).picture)
+      assertNull(collect(postedAt + 1).picture)
+      val fresh = collect(cutoff + 1)
+      assertNull(fresh.eventKey)
+      val bytes = requireNotNull(images.resolve(pkg, fresh))
+      SQLiteDatabase.create(null).use { db ->
+        db.execSQL("CREATE TABLE schedules(id TEXT)")
+        InboxStore.createTables(db)
+        InboxStore.upgradeArchive(db)
+        val values = ContentValues().apply {
+          put("id", "synthetic")
+          put("sourceApp", "테스트")
+          put("packageName", pkg)
+          put("title", "가족")
+          put("body", "사진")
+          put("receivedAt", postedAt)
+          put("kind", "memo")
+          put("suggestedTitle", "사진")
+        }
+        db.beginTransaction()
+        try {
+          assertTrue(InboxStore.insertCapture(db, values, "key", null, bytes, settings, postedAt + 1,
+            fresh.pictureAt))
+          assertEquals(0L, android.database.DatabaseUtils.queryNumEntries(db, "inbox_photos"))
+          assertEquals(1L, android.database.DatabaseUtils.queryNumEntries(db, "inbox_items", "hasImage=0"))
+        } finally { db.endTransaction() }
+      }
     } finally { bitmap.recycle() }
   }
 

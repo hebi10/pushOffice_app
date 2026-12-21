@@ -70,7 +70,8 @@ internal object InboxStore {
 
   fun capture(context: Context, session: String, pkg: String, label: String, key: String,
     title: String, body: String, receivedAt: Long, suggestion: InboxSuggestion,
-    roomKey: String? = null, roomName: String? = null, image: ByteArray? = null, eventKey: String? = null
+    roomKey: String? = null, roomName: String? = null, image: ByteArray? = null, eventKey: String? = null,
+    pictureAt: Long? = null, imageOnly: Boolean = false
   ) = ScheduleSerial.withLock {
     try {
       ScheduleStore(context).use { store ->
@@ -99,7 +100,7 @@ internal object InboxStore {
           return@withLock
         }
         val inserted = db.atomic {
-          if (!insertCapture(db, values, key, eventKey, image, settings, now)) return@atomic false
+          if (!insertCapture(db, values, key, eventKey, image, settings, now, pictureAt, imageOnly)) return@atomic false
           InboxSettings.reconcile(context, db)
           true
         }
@@ -119,14 +120,17 @@ internal object InboxStore {
 
   // The caller holds ScheduleSerial and reconciles retention inside this same transaction.
   internal fun insertCapture(db: SQLiteDatabase, values: ContentValues, key: String, eventKey: String?,
-    image: ByteArray?, settings: InboxSettings, now: Long): Boolean {
+    image: ByteArray?, settings: InboxSettings, now: Long, pictureAt: Long? = null,
+    imageOnly: Boolean = false): Boolean {
     check(db.inTransaction())
     val receivedAt = requireNotNull(values.getAsLong("receivedAt"))
     val eventAt = eventKey?.toLongOrNull()
     // A fresh post time must not revive a message from before consent or outside retention.
     if (eventKey != null && (eventAt == null || eventAt !in settings.since..receivedAt ||
         eventAt <= settings.cutoff(now))) return false
-    val photo = image?.takeIf { settings.images && it.size in 1..524288 }
+    val photo = image?.takeIf { settings.images && it.size in 1..512_000 &&
+      (pictureAt == null || (pictureAt in settings.since..receivedAt && pictureAt > settings.cutoff(now))) }
+    if (imageOnly && photo == null) return false
     fun field(name: String) = requireNotNull(values.getAsString(name))
     val fingerprint = InboxAttachmentPolicy.fingerprint(field("packageName"), key,
       field("title"), field("body"), values.getAsString("roomKey"), eventKey, receivedAt, photo)
