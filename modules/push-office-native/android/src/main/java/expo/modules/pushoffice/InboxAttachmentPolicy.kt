@@ -1,5 +1,7 @@
 package expo.modules.pushoffice
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Base64
@@ -43,6 +45,33 @@ internal object InboxAttachmentPolicy {
     }
     if (photo != null) hash.update(photo)
     return hash.digest()
+  }
+
+  private const val MAX_INPUT_BYTES = 4_000_000
+
+  /** A pipe has no declared length. Require EOF and read at most one byte beyond the limit. */
+  fun readBytes(stream: InputStream, length: Long, ready: () -> Boolean): ByteArray? {
+    if (length != -1L) {
+      if (length !in 1L..MAX_INPUT_BYTES.toLong()) return null
+      val buffer = ByteArray(length.toInt())
+      var used = 0
+      while (used < buffer.size) {
+        val n = stream.read(buffer, used, buffer.size - used)
+        if (n <= 0) return null
+        used += n
+      }
+      return buffer
+    }
+    val buffer = ByteArray(16 * 1024)
+    val out = ByteArrayOutputStream(buffer.size)
+    while (ready()) {
+      val remaining = MAX_INPUT_BYTES - out.size()
+      val n = stream.read(buffer, 0, minOf(buffer.size, remaining + 1))
+      if (n < 0) return if (out.size() == 0) null else out.toByteArray()
+      if (n == 0 || n > remaining) return null
+      out.write(buffer, 0, n)
+    }
+    return null
   }
 
   const val MAX_EDGE = 1280
