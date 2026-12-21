@@ -9,7 +9,8 @@ permissions:
 
 concurrency:
   group: push-office-po7-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  # Keep the current emulator's XML and screen captures when the next revision is ready.
+  cancel-in-progress: false
 
 jobs:
   room:
