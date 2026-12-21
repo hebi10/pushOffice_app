@@ -25,7 +25,7 @@ import java.util.UUID
 internal class InboxAttachment(private val context: Context) {
   data class Extra(
     val roomKey: String? = null, val roomName: String? = null, val eventKey: String? = null,
-    val uri: Uri? = null, val picture: String? = null
+    val uri: Uri? = null, val picture: String? = null, val pictureAt: Long? = null
   )
 
   private val pictures = object : LruCache<String, Bitmap>(8_000_000) {
@@ -37,7 +37,8 @@ internal class InboxAttachment(private val context: Context) {
 
   @Suppress("DEPRECATION")
   fun collect(n: Notification, pkg: String, channelId: String?, title: String, body: String,
-    keywords: Set<String>, groups: Boolean, images: Boolean, since: Long, postedAt: Long): Extra {
+    keywords: Set<String>, groups: Boolean, images: Boolean, since: Long, postedAt: Long,
+    cutoff: Long = Long.MIN_VALUE): Extra {
     if ((!groups && !images) || n.visibility == Notification.VISIBILITY_SECRET ||
       !InboxAttachmentPolicy.visible(body, keywords) ||
       (title.isNotBlank() && !InboxAttachmentPolicy.visible(title, keywords))) return Extra()
@@ -72,7 +73,7 @@ internal class InboxAttachment(private val context: Context) {
     // Keep the deduplication input stable even when room grouping is off.
     val fields = Extra(key, label?.takeIf { key != null && it.isNotBlank() && it.length <= 120 },
       latest?.timestamp?.toString())
-    if (!images) return fields
+    if (!images || (latest != null && latest.timestamp <= cutoff)) return fields
     val description = if (Build.VERSION.SDK_INT >= 31)
       n.extras.getCharSequence(Notification.EXTRA_PICTURE_CONTENT_DESCRIPTION)?.toString() else null
     if (!description.isNullOrBlank() && !InboxAttachmentPolicy.visible(description, keywords)) return fields
@@ -84,8 +85,10 @@ internal class InboxAttachment(private val context: Context) {
 
     // An expanded picture is notification-wide. For MessagingStyle, require a single,
     // matching, current photo notice. Never fall back to an older message or an avatar.
-    if (n.category != Notification.CATEGORY_MESSAGE || !photoNotice.matches(body.trim()) ||
-      (n.`when` > 0L && n.`when` < since)) return fields
+    if (n.category != Notification.CATEGORY_MESSAGE || !photoNotice.matches(body.trim())) return fields
+    // A repost may have a fresh post time. Never use a notification-wide time as a message ID.
+    val pictureAt = n.`when`.takeIf { it > 0 }
+    if (pictureAt != null && (pictureAt !in since..postedAt || pictureAt <= cutoff)) return fields
     if (!n.extras.getParcelableArray(Notification.EXTRA_HISTORIC_MESSAGES).isNullOrEmpty()) return fields
     if (style != null || n.extras.containsKey(Notification.EXTRA_MESSAGES)) {
       if (style == null || latest == null || style.messages.size != 1 || style.historicMessages.isNotEmpty() ||
@@ -94,14 +97,14 @@ internal class InboxAttachment(private val context: Context) {
     val bitmap = n.extras.getParcelable<Bitmap>(Notification.EXTRA_PICTURE)
       ?: (if (Build.VERSION.SDK_INT >= 31) {
         val icon = n.extras.getParcelable<Icon>(Notification.EXTRA_PICTURE_ICON)
-        if (icon?.type == Icon.TYPE_URI) return fields.copy(uri = icon.uri?.takeIf { validUri(it) })
+        if (icon?.type == Icon.TYPE_URI) return fields.copy(uri = icon.uri?.takeIf { validUri(it) }, pictureAt = pictureAt)
         if (icon?.type == Icon.TYPE_BITMAP) (icon.loadDrawable(context) as? BitmapDrawable)?.bitmap else null
       } else null) ?: return fields
     if (bitmap.isRecycled || bitmap.allocationByteCount !in 1..pictures.maxSize() ||
       InboxAttachmentPolicy.sampleSize(bitmap.width, bitmap.height) == null) return fields
     val ticket = UUID.randomUUID().toString()
     pictures.put(ticket, bitmap)
-    return fields.copy(picture = ticket)
+    return fields.copy(picture = ticket, pictureAt = pictureAt)
   }
 
   /** Executed by the single background consumer. A revoked grant or invalid picture leaves text intact. */
