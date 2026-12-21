@@ -4,6 +4,7 @@ import type { FlatList } from 'react-native';
 import { showToast } from '@/src/components/ui/toast';
 import { archiveDestination, archiveRequests, archiveRoot, archiveScrollTarget, type Archive, type ArchiveRequest } from './ConversationNavigation';
 import { Inbox, type InboxSnapshot } from './native';
+import { shouldRecoverPosition } from './conversationPresentation';
 import { usePendingArchive } from './useArchiveLaunch';
 
 type Jump = { screen: Archive; request: ArchiveRequest; retried: boolean };
@@ -79,13 +80,14 @@ export function useArchiveDestination<T>(
   }, [index, kind, list, scroll]);
   useEffect(() => {
     if (pending || !ready) return;
-    if (kind === 'preserve' && checkId) {
+    if (kind === 'preserve' && checkId && data) {
       // Give native position maintenance a chance first. Don't fight a new user gesture.
       const before = motion.current.gesture;
-      if (motion.current.dragging || motion.current.momentum) return;
+      const moving = motion.current.dragging || motion.current.momentum;
       const check = setTimeout(() => {
         const active = motion.current;
-        if (active.gesture !== before || active.dragging || active.momentum || visibleIds.current.has(checkId)) return;
+        if (active.gesture !== before || !shouldRecoverPosition(data.items, index, visibleIds.current,
+          moving || active.dragging || active.momentum)) return;
         attempts.current = 0;
         scroll();
       }, 120);
@@ -109,7 +111,7 @@ export function useArchiveDestination<T>(
       cancelAnimationFrame(frame);
       clearTimeout(timer.current);
     };
-  }, [ready, index, itemId, kind, screen, jump, pending, scroll, checkId]);
+  }, [ready, index, itemId, kind, screen, jump, pending, scroll, checkId, data]);
   const showing = index >= 0;
   useEffect(() => {
     if (!showing || !jump) return;
