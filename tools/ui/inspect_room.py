@@ -23,6 +23,9 @@ OUT = Path("po7-screen")
 DB = "databases/push_office_local.db"
 SOURCE = "연습 메신저"
 ROOM = "주간 회의방"
+ROOM_ROWS = 151
+ARCHIVE_ROWS = 100000
+COUNT_LABEL = f"전체 {ROOM_ROWS}건"
 WIDTH, HEIGHT, DENSITY = 900, 2100, 420  # 343 dp, narrow layout
 REPORT = {"complete": False, "synthetic": True, "captures": [], "scroll": []}
 
@@ -120,14 +123,14 @@ def seed():
     with local.open("xb") as target:
         target.write(adb("exec-out", "run-as", APP, "cat", DB))
     today = datetime.fromtimestamp(int(adb("shell", "date", "+%s")), timezone(timedelta(hours=9)))
-    # Three synthetic dates within the displayed month, independent of real notifications.
-    first = today.replace(day=max(1, min(15, today.day - 3)), hour=10, minute=0, second=0, microsecond=0)
+    # Use only synthetic dates within the displayed month.
+    first = today.replace(day=max(1, min(15, today.day - 5)), hour=10, minute=0, second=0, microsecond=0)
     with closing(sqlite3.connect(local)) as db:
         for table in ("schedules", "inbox_items", "inbox_photos", "inbox_memos"):
             require(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, "Expected empty app tables")
         db.execute("PRAGMA journal_mode=DELETE")
-        for n in range(1, 92):
-            received = first + timedelta(days=min((n - 1) // 30, 2), minutes=n)
+        for n in range(1, ROOM_ROWS + 1):
+            received = first + timedelta(days=(n - 1) // 30, minutes=n)
             body = f"자료 확인 R{n:03}" + (" meeting" if n in (3, 31, 89) else "")
             db.execute("""INSERT INTO inbox_items
                 (id,fingerprint,sourceApp,packageName,title,body,receivedAt,kind,suggestedTitle,
@@ -139,13 +142,14 @@ def seed():
                 photo = Path(f"assets/images/illustration-{asset}.jpg").read_bytes()
                 db.execute("INSERT INTO inbox_photos(id,jpeg) VALUES(?,?)", (f"item-{n}", photo))
         # Keep the target room deterministic while exercising the app with 100,000 archived rows.
-        db.execute("""WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<99909)
+        db.execute("""WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<?)
             INSERT INTO inbox_items(id,fingerprint,sourceApp,packageName,title,body,receivedAt,kind,
               suggestedTitle,state)
             SELECT 'old-'||i, 'archive-'||i, '연습 일반 앱', 'kr.example.archive', '기록',
-              '이전 기록 '||i, ?-i, 'memo', '', 'ignore' FROM seq""", (int(first.timestamp() * 1000),))
+              '이전 기록 '||i, ?-i, 'memo', '', 'ignore' FROM seq""",
+                   (ARCHIVE_ROWS - ROOM_ROWS, int(first.timestamp() * 1000)))
         db.commit()
-        require(db.execute("SELECT count(*),sum(hasImage) FROM inbox_items").fetchone() == (100000, 2),
+        require(db.execute("SELECT count(*),sum(hasImage) FROM inbox_items").fetchone() == (ARCHIVE_ROWS, 2),
                 "Archive triggers or test data missing")
     write_private(DB, local.read_bytes())
     adb("shell", "run-as", APP, "mkdir", "-p", "shared_prefs")
@@ -157,7 +161,7 @@ def seed():
         <boolean name="optionsConfirmed" value="true"/>
         <boolean name="preferredImages" value="true"/><boolean name="preferredConversations" value="true"/>
         </map>""")
-    REPORT.update(archiveRows=100000, rows=91, photos=2, firstDate=first.date().isoformat())
+    REPORT.update(archiveRows=ARCHIVE_ROWS, rows=ROOM_ROWS, photos=2, firstDate=first.date().isoformat())
     return first.date()
 
 
@@ -228,11 +232,11 @@ def capture(name, expected, **options):
     print("Verified", name, flush=True)
 
 
-def scroll_past_page(older):
+def scroll_to_row(older, target, evidence):
     action = "older" if older else "newer"
-    REPORT["stage"] = action
+    REPORT["stage"] = evidence
     swipes = 0
-    for _ in range(14):
+    for _ in range(48):
         nodes = screen()
         if not nodes:
             time.sleep(0.4)
@@ -243,18 +247,17 @@ def scroll_past_page(older):
                         for value in contents), "Manual loading or retry appeared")
         rows = sorted({int(n) for value in contents for n in re.findall(r"R(\d{3})", value)
                        if find(nodes, "R" + n, part=True)})
-        REPORT["scroll"].append({"direction": action, "swipes": swipes, "visible": rows})
-        if swipes and rows and ((older and rows[0] < 62) or (not older and rows[-1] > 61)):
-            # A normal entry contains 62..91. A home jump at 46 contains 32..61.
-            require(find(nodes, "전체 91건"), "The room count changed while scrolling")
+        REPORT["scroll"].append({"stage": evidence, "direction": action, "swipes": swipes, "visible": rows})
+        if swipes and rows and ((older and rows[0] <= target) or (not older and rows[-1] >= target)):
+            require(find(nodes, COUNT_LABEL), "The room count changed while scrolling")
             row = rows[0] if older else rows[-1]
-            capture("03-older" if older else "05-newer", f"R{row:03}", part=True)
+            capture(evidence, f"R{row:03}", part=True)
             return
         start, end = (550, 1650) if older else (1650, 550)
         adb("shell", "input", "swipe", 500, start, 500, end, 350)
         swipes += 1
         time.sleep(0.65)
-    raise CheckFailed("Did not advance beyond the first 30 rows: " + action)
+    raise CheckFailed("Did not reach the expected row: " + action)
 
 
 def memory_kb():
@@ -273,17 +276,19 @@ def inspect(first):
     REPORT["initialPssKb"] = memory_kb()
     start = time.monotonic()
     tap(ROOM, part=True)
-    locate("R091", part=True)
+    locate(f"R{ROOM_ROWS:03}", part=True)
     REPORT["roomOpenWithAutomationMs"] = round((time.monotonic() - start) * 1000)
-    capture("02-latest", "전체 91건")
-    scroll_past_page(older=True)
+    capture("02-latest", COUNT_LABEL)
+    # Go one full page past the 100-row memory limit, then reload the discarded end.
+    scroll_to_row(True, 25, "03-older")
+    scroll_to_row(False, 145, "03b-return-to-latest")
 
     REPORT["stage"] = "jump from home"
     tap("홈", bottom=True, part=True)
     tap("R046", part=True)
     locate("사진 모아보기")
     capture("04-middle", "R046", part=True)
-    scroll_past_page(older=False)
+    scroll_to_row(False, 65, "05-newer")
 
     REPORT["stage"] = "single day"
     tap("검색")
@@ -302,7 +307,8 @@ def inspect(first):
     tap(str(first.day), day=first)
     end = first + timedelta(days=1)
     tap(str(end.day), day=end)
-    capture("08-period", selected + f" ~ {end.month}월 {end.day}일")
+    period = selected + f" ~ {end.month}월 {end.day}일"
+    capture("08-period", period)
     tap("적용")
     locate("R060", part=True)
     capture("09-period-results", "검색 결과 60건")
@@ -319,6 +325,13 @@ def inspect(first):
     tap("알림 사진 확대")
     capture("12-viewer", "갤러리에 저장")
     tap("사진 닫기")
+    REPORT["stage"] = "no matching photo and clearing only the dates"
+    tap("수신일 변경, " + period)
+    tap("하루")
+    tap(str(first.day), day=first)
+    tap("적용")
+    locate("사진 검색 결과 0건")
+    capture("12b-empty", "선택한 날짜에 조건과 맞는 알림이 없어요.", part=True)
     tap("날짜 해제")
     locate("날짜 선택")
     locate("R089 meeting", part=True)
@@ -326,13 +339,13 @@ def inspect(first):
     tap("사진 모아보기")
     capture("14-keyword-only", "검색 결과 3건")
     tap("검색 닫기")
-    locate("전체 91건")
+    locate(COUNT_LABEL)
     REPORT["finalPssKb"] = memory_kb()
     REPORT["scenarioWithAutomationMs"] = round((time.monotonic() - start) * 1000)
     tap("홈", bottom=True, part=True)
     locate("R046", part=True)
     tap("앱 구분", bottom=True, part=True)
-    locate("전체 91건")
+    locate(COUNT_LABEL)
 
     REPORT["stage"] = "dark theme"
     tap("설정", bottom=True, part=True)
@@ -340,12 +353,35 @@ def inspect(first):
     tap("어두운 테마", part=True)
     locate("어둡게", part=True)
     tap("앱 구분", bottom=True, part=True)
-    capture("15-room-dark", "전체 91건")
+    capture("15-room-dark", COUNT_LABEL)
     tap("검색")
     tap("날짜 선택")
     capture("16-picker-dark", "알림 수신일")
     tap("취소")
     locate("날짜 선택")
+
+    REPORT["stage"] = "large font"
+    before = adb("shell", "settings", "get", "system", "font_scale").strip().decode()
+    if before == "null":  # An unset scale on a fresh emulator uses the system default.
+        before = "1.0"
+    require(re.fullmatch(r"\d+(\.\d+)?", before), "Expected an initial font scale")
+    try:
+        adb("shell", "settings", "put", "system", "font_scale", "1.3")
+        require(adb("shell", "settings", "get", "system", "font_scale").strip() == b"1.3",
+                "Large system font was not applied")
+        adb("shell", "am", "force-stop", APP)
+        launch()
+        locate("R046", part=True, timeout=90)
+        tap("R046", part=True)
+        locate("사진 모아보기")
+        tap("검색")
+        capture("17-search-large-font", "날짜 선택")
+        tap("날짜 선택")
+        capture("18-picker-large-font", "알림 수신일")
+        tap("닫기")
+        locate("날짜 선택")
+    finally:
+        adb("shell", "settings", "put", "system", "font_scale", before)
 
 
 def main():

@@ -63,7 +63,7 @@ from pathlib import Path
 from PIL import Image
 
 images = list(Path('po7-screen').rglob('*.png'))
-if len(images) != 16 or any(path.name == 'failure.png' for path in images):
+if len(images) != 20 or any(path.name == 'failure.png' for path in images):
     raise SystemExit(f'Incomplete chat screen evidence: {len(images)} files.')
 for path in images:
     with Image.open(path, formats=['PNG']) as image:
