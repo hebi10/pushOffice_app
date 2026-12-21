@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Inbox, type InboxItem, type InboxRequest, type InboxSnapshot } from './native';
-import { edgeRequest, joinRoomPage, roomRefresh, type RoomEdge } from './conversationPresentation';
+import { edgeRequest, joinRoomPage, roomPosition, roomRefresh, type RoomEdge } from './conversationPresentation';
 
 export function useRetainedReview(
   data: InboxSnapshot | undefined, items: InboxItem[] | null, setItems: (value:null)=>void,
@@ -21,7 +21,8 @@ export function useRetainedReview(
 }
 
 export function useInbox(query?: InboxRequest) {
-  const [result, setData] = useState<{query?: InboxRequest; data: InboxSnapshot}>();
+  const [result, setData] = useState<{query?: InboxRequest; data: InboxSnapshot; restoreId?:string|null; checkId?:string}>();
+  const resume = useRef<{query?:InboxRequest; id:string|null} | null>(null);
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [archiveAllowed, setArchiveAllowed] = useState(false);
@@ -41,20 +42,25 @@ export function useInbox(query?: InboxRequest) {
     let roomData: InboxSnapshot | undefined;
     let busy = false;
     let needsRefresh = false;
+    let waitingEdge: RoomEdge | undefined;
     let failed: RoomEdge | undefined;
+    if (resume.current?.query !== query) resume.current = null;
     position.current = {id:null, atBottom:!query?.anchorId};
     setEdge({});
     const read = async (side?: RoomEdge, retry = false) => {
       if (AppState.currentState !== 'active') return;
       if (room && busy) {
         if (!side) needsRefresh = true;
+        else if (roomData && edgeRequest(roomData,side)) waitingEdge = side;
         return;
       }
       const previous = roomData;
       const boundary = side && previous && edgeRequest(previous, side);
       if (side && (!boundary || (side === failed && !retry))) return;
-      const request = boundary ? {...first, ...boundary}
+      const restoreId = room && !previous ? resume.current?.id : undefined;
+      const request: InboxRequest | undefined = boundary ? {...first, ...boundary}
         : room && previous ? {...first, ...roomRefresh(previous, position.current.id, position.current.atBottom)}
+        : restoreId !== undefined ? (restoreId ? {...first,anchorId:restoreId,direction:'around'} : first)
         : query;
       busy = true;
       const current = ++revision;
@@ -63,6 +69,7 @@ export function useInbox(query?: InboxRequest) {
       try {
         let snapshot = await Inbox.snapshot(request);
         if (revision !== current) return;
+        let checkId: string | undefined;
         // An expired edge cannot be merged. Re-read around the still visible message, or restart.
         if (room && snapshot.anchorMissing) {
           const visible = position.current.id;
@@ -73,15 +80,21 @@ export function useInbox(query?: InboxRequest) {
           if (snapshot.anchorMissing) snapshot = await Inbox.snapshot(first);
           if (revision !== current) return;
         } else if (side && previous) {
+          if (previous.total !== snapshot.total || previous.roomPending !== snapshot.roomPending) needsRefresh = true;
           snapshot = joinRoomPage(previous,snapshot,side);
         }
         if (room) {
+          resume.current = null;
+          // React Native may skip retaining cells when a bounded window shifts without changing length.
+          if (previous && previous.items[0]?.id !== snapshot.items[0]?.id && position.current.id &&
+            (!position.current.atBottom || previous.hasNewer) &&
+            snapshot.items.some(row=>row.id === position.current.id)) checkId = position.current.id;
           roomData = snapshot;
           if (side === failed || (failed && !edgeRequest(snapshot,failed))) failed = undefined;
         }
         setError(false);
         setArchiveAllowed(snapshot.accessGranted && snapshot.settings.enabled);
-        setData({query, data: snapshot});
+        setData({query, data: snapshot, restoreId, checkId});
       } catch {
         if (revision !== current) return;
         if (side) {
@@ -100,6 +113,10 @@ export function useInbox(query?: InboxRequest) {
           if (needsRefresh) {
             needsRefresh = false;
             void read();
+          } else if (waitingEdge) {
+            const next = waitingEdge;
+            waitingEdge = undefined;
+            if (next !== side) void read(next);
           }
         }
       }
@@ -109,7 +126,11 @@ export function useInbox(query?: InboxRequest) {
     const suspend = () => {
       ++revision;
       clearTimeout(timer);
+      if (roomData && roomData.accessGranted && roomData.settings.enabled) {
+        resume.current = {query,id:roomPosition(roomData,position.current.id,position.current.atBottom)};
+      }
       roomData = undefined;
+      waitingEdge = undefined;
       failed = undefined;
       busy = needsRefresh = false;
       setEdge({});
@@ -136,6 +157,8 @@ export function useInbox(query?: InboxRequest) {
     };
   }, [query]));
   return { data: result?.query === query ? result?.data : undefined, archiveAllowed, error, refreshing,
+    restoreId:result?.query === query ? result?.restoreId : undefined,
+    checkId:result?.query === query ? result?.checkId : undefined,
     edge, position, loadEdge:useCallback((side:RoomEdge,retry=false)=>extend.current(side,retry),[]),
     refresh: useCallback(() => refresh.current(), []) };
 }

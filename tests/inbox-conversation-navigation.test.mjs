@@ -153,6 +153,7 @@ test('global search shows individual items while memo search remains separate', 
 test('a search restores the previous bubble only for the same photo scope',()=>{
   const view=navigation.archiveDestination(found);
   const search=navigation.beginArchiveSearch(view,'msg-39');
+  assert.equal(archiveRequest(search).anchorId,'msg-39');
   assert.equal(archiveRequest(changeArchive(search,{search:'회의'})).anchorId,undefined);
   const closed=archiveBack(changeArchive(search,{search:'회의'}));
   assert.equal(archiveRequest(closed).anchorId,'msg-39');

@@ -35,7 +35,10 @@ export function changeArchive(screen: Archive, filter: Partial<Pick<Archive, 'se
 
 export function beginArchiveSearch(screen: Archive, visibleId?: string | null): Archive {
   const next = changeArchive(screen, {search:''});
-  if (screen.room && visibleId) next.beforeSearch = {id:visibleId, photos:screen.photos};
+  if (screen.room && visibleId) {
+    next.beforeSearch = {id:visibleId, photos:screen.photos};
+    next.anchorId = visibleId;
+  }
   return next;
 }
 

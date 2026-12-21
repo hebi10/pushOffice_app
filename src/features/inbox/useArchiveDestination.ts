@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { FlatList } from 'react-native';
 import { showToast } from '@/src/components/ui/toast';
 import { archiveDestination, archiveRequests, archiveRoot, type Archive, type ArchiveRequest } from './ConversationNavigation';
@@ -10,7 +10,7 @@ type Jump = { screen: Archive; request: ArchiveRequest; retried: boolean };
 
 export function useArchiveDestination<T>(
   list: RefObject<FlatList<T> | null>, screen: Archive, data: InboxSnapshot | undefined,
-  open: (screen: Archive) => void,
+  open: (screen: Archive) => void, restoreId?: string | null, checkId?: string,
 ) {
   const pending = usePendingArchive();
   const [fromHome, setFromHome] = useState(false);
@@ -49,10 +49,18 @@ export function useArchiveDestination<T>(
   }, [pending, open, clear]));
 
   const itemId = jump?.screen === screen ? jump.request.itemId : undefined;
-  const targetId = itemId ?? screen.anchorId;
+  const targetId = checkId ?? (restoreId === undefined ? itemId ?? screen.anchorId : restoreId);
   const index = targetId && data ? data.items.findIndex(item => item.id === targetId) : -1;
   const ready = !!data?.accessGranted && data.settings.enabled;
   const positioned = useRef<Archive | null>(null);
+  const visibleIds = useRef(new Set<string>());
+  const gesture = useRef(0);
+  useLayoutEffect(() => {
+    if (!ready) {
+      positioned.current = null;
+      visibleIds.current.clear();
+    }
+  }, [ready]);
   const attempts = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scroll = useCallback(() => {
@@ -67,6 +75,16 @@ export function useArchiveDestination<T>(
     timer.current = setTimeout(scroll, 90);
   }, [index, list, scroll]);
   useEffect(() => {
+    if (checkId && index >= 0 && ready) {
+      // Give native position maintenance a chance first. Don't fight a new user gesture.
+      const before = gesture.current;
+      const check = setTimeout(() => {
+        if (gesture.current !== before || visibleIds.current.has(checkId)) return;
+        attempts.current = 0;
+        scroll();
+      }, 120);
+      return () => {clearTimeout(check); clearTimeout(timer.current);};
+    }
     if (!targetId || pending || !ready || positioned.current === screen) return;
     if (index < 0) {
       if (!jump || !itemId) return;
@@ -85,12 +103,13 @@ export function useArchiveDestination<T>(
       cancelAnimationFrame(frame);
       clearTimeout(timer.current);
     };
-  }, [ready, index, itemId, targetId, screen, jump, pending, scroll]);
+  }, [ready, index, itemId, targetId, screen, jump, pending, scroll, checkId]);
   const showing = index >= 0;
   useEffect(() => {
     if (!showing || !jump) return;
     const end = setTimeout(() => setJump(null), 3000);
     return () => clearTimeout(end);
   }, [jump, showing]);
-  return { fromHome, clear, itemId, notice, pending, onScrollToIndexFailed };
+  const canExtend = () => ready && !pending && (!targetId || index < 0 || positioned.current === screen);
+  return { fromHome, clear, itemId, notice, pending, onScrollToIndexFailed, canExtend, visibleIds, gesture };
 }
