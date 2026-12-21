@@ -226,6 +226,7 @@ export default function AppsScreen() {
     <FlatList<Row> ref={list} data={rows} inverted={!!room} style={{backgroundColor:rooms?colors.surface:colors.background}}
       contentContainerStyle={[s.content, (rooms || !!room) && {gap:0,paddingBottom:12}]}
       extraData={itemId} onScrollToIndexFailed={onScrollToIndexFailed}
+      removeClippedSubviews={room ? false : undefined}
       maintainVisibleContentPosition={room ? {minIndexForVisible:0,
         ...(!data?.hasNewer ? {autoscrollToTopThreshold:16} : {})} : undefined}
       onViewableItemsChanged={trackVisible}
