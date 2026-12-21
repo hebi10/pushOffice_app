@@ -286,7 +286,12 @@ export default function AppsScreen() {
         <View style={card}>
           <Notice>{archive.dates ? '선택한 날짜에 조건과 맞는 알림이 없어요.' :
             request.search ? '검색 결과가 없어요.' : memos ? '홈에서 메모로 저장한 내용이 여기에 표시돼요.' :
-            photos ? '사진이 포함된 알림이 없어요.' : app ? '아직 보관된 알림이 없어요.' : '보관 중인 알림이 없어요.'}</Notice>
+            photos && !data.settings.images ? '사진 저장이 꺼져 있어요. 설정을 켠 뒤 받은 알림부터 사진을 저장해요.' :
+            photos ? '저장된 사진이 없어요. 알림에 문구만 오면 사진을 저장할 수 없어요.' :
+            app ? '아직 보관된 알림이 없어요.' : '보관 중인 알림이 없어요.'}</Notice>
+          {room && photos && !data.settings.images && !archive.dates && !request.search &&
+            <AssistantButton label="사진 저장 설정" secondary icon="options-outline"
+              onPress={()=>router.navigate({pathname:'/(tabs)/settings',params:{inboxPanel:'conversations'}})} />}
           {!request.search && !memos && !app && !notice && <>
             <Text style={[s.body,{color:colors.text}]}>{data.accessGranted && data.settings.enabled && data.settings.packages.length ? '선택한 앱에서 새 알림이 오면 여기에 표시돼요.' : '알림을 읽을 앱을 선택하고 수집을 켜면 새 알림이 앱별로 모여요.'}</Text>
             <AssistantButton label="알림 수집 설정" secondary icon="options-outline" onPress={()=>router.navigate('/(tabs)/settings')} />
