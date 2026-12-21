@@ -11,7 +11,7 @@ type Jump = { screen: Archive; request: ArchiveRequest; retried: boolean };
 
 export function useArchiveDestination<T>(
   list: RefObject<FlatList<T> | null>, screen: Archive, data: InboxSnapshot | undefined,
-  open: (screen: Archive) => void, restoreId?: string | null, checkId?: string,
+  open: (screen: Archive) => void, restoreId?: string | null, checkId?: string, trimmedId?: string,
 ) {
   const pending = usePendingArchive();
   const [fromHome, setFromHome] = useState(false);
@@ -50,11 +50,12 @@ export function useArchiveDestination<T>(
   }, [pending, open, clear]));
 
   const itemId = jump?.screen === screen ? jump.request.itemId : undefined;
-  const {kind,index} = archiveScrollTarget(data?.items ?? [], itemId ?? screen.anchorId, restoreId, checkId);
+  const {kind,index} = archiveScrollTarget(data?.items ?? [], itemId ?? screen.anchorId, restoreId, trimmedId ?? checkId);
   const ready = !!data?.accessGranted && data.settings.enabled;
   const positioned = useRef<Archive | null>(null);
   const visibleIds = useRef(new Set<string>());
   const motion = useRef({gesture:0, dragging:false, momentum:false});
+  const relocating = useRef(false);
   useLayoutEffect(() => {
     if (!ready) {
       positioned.current = null;
@@ -78,8 +79,29 @@ export function useArchiveDestination<T>(
     list.current?.scrollToOffset({offset: index * averageItemLength, animated: false});
     timer.current = setTimeout(scroll, 90);
   }, [index, kind, list, scroll]);
+  useLayoutEffect(() => {
+    if (pending || !ready || !trimmedId || index < 0) return;
+    // Removing leading rows changes every offset. A stale native scroll event can
+    // otherwise trigger another read against the replacement window before it has settled.
+    relocating.current = true;
+    const gesture = motion.current.gesture;
+    const align = () => {
+      if (gesture === motion.current.gesture) scroll();
+    };
+    const frame = requestAnimationFrame(align);
+    const settle = setTimeout(() => {
+      align();
+      relocating.current = false;
+    }, 170);
+    return () => {
+      relocating.current = false;
+      cancelAnimationFrame(frame);
+      clearTimeout(settle);
+      clearTimeout(timer.current);
+    };
+  }, [pending,ready,trimmedId,index,scroll]);
   useEffect(() => {
-    if (pending || !ready) return;
+    if (pending || !ready || trimmedId) return;
     if (kind === 'preserve' && checkId && data) {
       // Give native position maintenance a chance first. Don't fight a new user gesture.
       const before = motion.current.gesture;
@@ -111,13 +133,13 @@ export function useArchiveDestination<T>(
       cancelAnimationFrame(frame);
       clearTimeout(timer.current);
     };
-  }, [ready, index, itemId, kind, screen, jump, pending, scroll, checkId, data]);
+  }, [ready, index, itemId, kind, screen, jump, pending, scroll, checkId, trimmedId, data]);
   const showing = index >= 0;
   useEffect(() => {
     if (!showing || !jump) return;
     const end = setTimeout(() => setJump(null), 3000);
     return () => clearTimeout(end);
   }, [jump, showing]);
-  const canExtend = () => ready && !pending && (kind !== 'jump' || positioned.current === screen);
+  const canExtend = () => ready && !pending && !relocating.current && (kind !== 'jump' || positioned.current === screen);
   return { fromHome, clear, itemId, notice, pending, onScrollToIndexFailed, canExtend, visibleIds, motion };
 }
