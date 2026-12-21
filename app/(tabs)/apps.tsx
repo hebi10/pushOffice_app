@@ -54,13 +54,8 @@ export default function AppsScreen() {
   const rooms = archive.view==='rooms';
   const search = archive.search!==null;
   const request = useMemo(()=>archiveRequest(archive), [archive]);
-  const {data, archiveAllowed, error, refreshing, refresh, edge, loadEdge, position} = useInbox(request);
+  const {data, archiveAllowed, error, refreshing, refresh, edge, loadEdge, position, restoreId, checkId} = useInbox(request);
   const list = useRef<FlatList<Row>>(null);
-  const dragging = useRef(false);
-  const trackVisible = useCallback(({viewableItems}: {viewableItems:ViewToken<Row>[]})=>{
-    const row = viewableItems[Math.floor(viewableItems.length / 2)]?.item;
-    if (row && 'receivedAt' in row) position.current.id = row.id;
-  },[position]);
   const roomOffset=useRef(0);
   const restoreRoomOffset=useRef<number|null>(null);
   const [examples,setExamples] = useState<InboxItem[]|null>(null);
@@ -72,13 +67,18 @@ export default function AppsScreen() {
     restoreRoomOffset.current=null;
     setReview(null); setDetail(null); setExamples(null); setArchive(next);
   },[]);
-  const {fromHome,clear,itemId,notice,pending,onScrollToIndexFailed}=useArchiveDestination(list,archive,data,open);
+  const {fromHome,clear,itemId,notice,pending,onScrollToIndexFailed,canExtend,visibleIds,gesture}=
+    useArchiveDestination(list,archive,data,open,restoreId,checkId);
+  const trackVisible = useCallback(({viewableItems}: {viewableItems:ViewToken<Row>[]})=>{
+    visibleIds.current = new Set(viewableItems.map(token=>token.key));
+    const row = viewableItems[Math.floor(viewableItems.length / 2)]?.item;
+    if (row && 'receivedAt' in row) position.current.id = row.id;
+  },[position,visibleIds]);
   const reset=useCallback((showMemos:boolean)=>{
     clear();
     open(archiveRoot(showMemos));
   },[open,clear]);
   useEffect(()=>{
-    dragging.current=false;
     if (restoreRoomOffset.current!==null) return;
     if (rooms) roomOffset.current=0;
     list.current?.scrollToOffset({offset:0,animated:false});
@@ -113,8 +113,7 @@ export default function AppsScreen() {
         setArchive(current=>syncGroupingPreference(current,enabled));
         return;
       }
-      const ids = new Set(data.items.map(row => row.id));
-      setDetail(current => current && !ids.has(current.id) ? null : current);
+      setDetail(current => current ? data.items.find(row => row.id === current.id) ?? null : null);
     }
   },[data,error,examples,app,reset,pending]);
   const toggleSearch=useCallback(()=>{
@@ -230,20 +229,20 @@ export default function AppsScreen() {
       maintainVisibleContentPosition={room ? {minIndexForVisible:0,
         ...(!data?.hasNewer ? {autoscrollToTopThreshold:16} : {})} : undefined}
       onViewableItemsChanged={trackVisible}
-      onScrollBeginDrag={()=>{dragging.current=true;}}
+      onScrollBeginDrag={()=>{gesture.current++;}}
       scrollEventThrottle={48}
       onScroll={({nativeEvent:event})=>{
         const offset=Math.max(0,event.contentOffset.y);
         if (rooms && data) roomOffset.current=offset;
         if (!room || !data) return;
         position.current.atBottom=offset<=16;
-        if (!dragging.current) return;
+        if (!canExtend()) return;
         const height=event.layoutMeasurement.height;
         if (offset<height*0.45 && data.hasNewer) loadEdge('newer');
         else if (event.contentSize.height-offset<height*1.45 && data.hasOlder) loadEdge('older');
       }}
-      onEndReached={room ? ()=>loadEdge('older') : undefined}
-      onStartReached={room ? ()=>{if (dragging.current) loadEdge('newer');} : undefined}
+      onEndReached={room ? ()=>{if (canExtend()) loadEdge('older');} : undefined}
+      onStartReached={room ? ()=>{if (canExtend()) loadEdge('newer');} : undefined}
       onStartReachedThreshold={0.45}
       onEndReachedThreshold={0.45}
       keyExtractor={row=>'latest' in row ? (rooms ? 'room:'+(row.latest.roomKey ?? '') : 'app:'+row.latest.packageName) : row.id}

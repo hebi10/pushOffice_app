@@ -42,7 +42,8 @@ class ScheduleNotificationListener : NotificationListenerService() {
           packageManager.getApplicationLabel(packageManager.getApplicationInfo(sourcePackage, 0)).toString()
         } catch (_: Exception) { sourcePackage }
         InboxStore.capture(context, item.session, sourcePackage, label, key, title, body, created, suggestion,
-          roomKey = extra.roomKey, roomName = extra.roomName, image = photo, eventKey = extra.eventKey)
+          roomKey = extra.roomKey, roomName = extra.roomName, image = photo, eventKey = extra.eventKey,
+          pictureAt = extra.pictureAt, imageOnly = item.imageOnly)
       } catch (e: CancellationException) { throw e }
       catch (_: Exception) { /* A malformed notification must never stop the queue. */ }
       finally { attachments.discard(item.extra) }
@@ -74,7 +75,7 @@ class ScheduleNotificationListener : NotificationListenerService() {
         if (currentRanking?.getRanking(sbn.key, ranking) == true) ranking.channel?.conversationId else null
       } else null
       attachments.collect(notification, sbn.packageName, channelId, title, body, settings.keywords,
-        settings.conversations, settings.images, settings.since, sbn.postTime)
+        settings.conversations, settings.images, settings.since, sbn.postTime, settings.cutoff(System.currentTimeMillis()))
     }.getOrNull() else null
     val fields = extra ?: InboxAttachment.Extra()
     if (imageOnly && fields.uri == null && fields.picture == null) return

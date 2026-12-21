@@ -98,3 +98,11 @@ test('periodic reads follow only a reader already at the latest end',()=>{
   assert.deepEqual(room.roomRefresh(current,'2',true),{page:1,size:30});
   assert.deepEqual(room.roomRefresh({...current,hasNewer:true},'2',true),{anchorId:'2',direction:'around',size:30});
 });
+test('a resumed room remembers just its current message or the live end',()=>{
+  const current=page([3,2,1],true,false);
+  assert.equal(room.roomPosition(current,'2',false),'2');
+  assert.equal(room.roomPosition(current,'3',true),null);
+  assert.equal(room.roomPosition({...current,hasNewer:true},'3',true),'3');
+  assert.equal(room.roomPosition(current,'expired',false),'2');
+  assert.equal(room.roomPosition({...current,accessGranted:false},'2',false),null);
+});

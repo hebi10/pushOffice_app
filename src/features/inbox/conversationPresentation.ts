@@ -55,12 +55,16 @@ export function joinRoomPage(current: InboxSnapshot, next: InboxSnapshot, direct
   };
 }
 
+export function roomPosition(data: InboxSnapshot, visibleId: string | null, atBottom: boolean) {
+  if (!data.accessGranted || !data.settings.enabled || !data.items.length || (atBottom && !data.hasNewer)) return null;
+  const middle = data.items[Math.floor(data.items.length / 2)];
+  return data.items.find(row => row.id === visibleId)?.id ?? middle.id;
+}
+
 /** Re-read the entire visible window so expiration, photo enrichment and review state are authoritative. */
-export function roomRefresh(data: InboxSnapshot, visibleId: string | null, atBottom: boolean): InboxRequest extends never ? never :
+export function roomRefresh(data: InboxSnapshot, visibleId: string | null, atBottom: boolean):
   Pick<InboxRequest,'anchorId'|'direction'|'page'|'size'> {
   const size = data.items.length > 30 ? WINDOW_SIZE : 30;
-  if (!data.items.length || (atBottom && !data.hasNewer)) return {page:1, size};
-  const middle = data.items[Math.floor(data.items.length / 2)];
-  const id = data.items.find(row => row.id === visibleId)?.id ?? middle.id;
-  return {anchorId:id, direction:'around', size};
+  const anchorId = roomPosition(data, visibleId, atBottom);
+  return anchorId ? {anchorId, direction:'around', size} : {page:1, size};
 }

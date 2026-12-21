@@ -64,6 +64,23 @@ class InboxRoomWindowDeviceTest {
     }
   }
 
+  @Test fun aLargeRoomReadsOnlyTheCorrectWindowsAndSearchesBeyondThem() = database { db ->
+    db.execSQL("""WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<100000)
+      INSERT INTO inbox_items(id,fingerprint,sourceApp,packageName,title,body,receivedAt,kind,
+        suggestedTitle,roomKey,roomName)
+      SELECT i, 'test-'||i, '테스트', ?, '테스트', CASE WHEN i=1 THEN '목표' ELSE '일반' END, i,
+        'memo','','room-a','테스트' FROM ids""", arrayOf(pkg))
+    val middle = InboxQuery.read(db, request + mapOf("direction" to "around", "anchorId" to "50000"))
+    assertEquals(100000, middle.total)
+    assertEquals((50015 downTo 49986).toList(), middle.ids())
+    assertTrue(middle.hasOlder && middle.hasNewer)
+    val past = InboxQuery.read(db, request + mapOf("direction" to "older", "anchorId" to "49986"))
+    assertEquals((49985 downTo 49956).toList(), past.ids())
+    val recent = InboxQuery.read(db, request + mapOf("direction" to "newer", "anchorId" to "50015"))
+    assertEquals((50045 downTo 50016).toList(), recent.ids())
+    assertEquals(listOf(1), InboxQuery.read(db, request + ("search" to "목표")).ids())
+  }
+
   @Test fun aNamesakeAnotherAppOrAnExcludedPhotoCannotServeAsAnchor() = database { db ->
     db.add(1)
     db.add(2, "room-b")
