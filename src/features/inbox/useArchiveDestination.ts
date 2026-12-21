@@ -2,7 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { FlatList } from 'react-native';
 import { showToast } from '@/src/components/ui/toast';
-import { archiveDestination, archiveRequests, archiveRoot, type Archive, type ArchiveRequest } from './ConversationNavigation';
+import { archiveDestination, archiveRequests, archiveRoot, archiveScrollTarget, type Archive, type ArchiveRequest } from './ConversationNavigation';
 import { Inbox, type InboxSnapshot } from './native';
 import { usePendingArchive } from './useArchiveLaunch';
 
@@ -49,18 +49,21 @@ export function useArchiveDestination<T>(
   }, [pending, open, clear]));
 
   const itemId = jump?.screen === screen ? jump.request.itemId : undefined;
-  const targetId = checkId ?? (restoreId === undefined ? itemId ?? screen.anchorId : restoreId);
-  const index = targetId && data ? data.items.findIndex(item => item.id === targetId) : -1;
+  const {kind,index} = archiveScrollTarget(data?.items ?? [], itemId ?? screen.anchorId, restoreId, checkId);
   const ready = !!data?.accessGranted && data.settings.enabled;
   const positioned = useRef<Archive | null>(null);
   const visibleIds = useRef(new Set<string>());
-  const gesture = useRef(0);
+  const motion = useRef({gesture:0, dragging:false, momentum:false});
   useLayoutEffect(() => {
     if (!ready) {
       positioned.current = null;
       visibleIds.current.clear();
+      motion.current = {gesture:0,dragging:false,momentum:false};
+    } else if (!pending && (kind === 'settled' || kind === 'preserve' || (kind === 'missing' && !itemId))) {
+      // A later refresh must never resurrect the original home target after resuming at the bottom.
+      positioned.current = screen;
     }
-  }, [ready]);
+  }, [ready,pending,kind,itemId,screen]);
   const attempts = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scroll = useCallback(() => {
@@ -69,23 +72,26 @@ export function useArchiveDestination<T>(
     list.current.scrollToIndex({index, animated: false, viewPosition: 0.4});
   }, [list, index, screen]);
   const onScrollToIndexFailed = useCallback(({averageItemLength}: {averageItemLength: number}) => {
-    positioned.current = null;
     if (index < 0 || ++attempts.current > 4) return;
+    if (kind === 'jump') positioned.current = null;
     list.current?.scrollToOffset({offset: index * averageItemLength, animated: false});
     timer.current = setTimeout(scroll, 90);
-  }, [index, list, scroll]);
+  }, [index, kind, list, scroll]);
   useEffect(() => {
-    if (checkId && index >= 0 && ready) {
+    if (pending || !ready) return;
+    if (kind === 'preserve' && checkId) {
       // Give native position maintenance a chance first. Don't fight a new user gesture.
-      const before = gesture.current;
+      const before = motion.current.gesture;
+      if (motion.current.dragging || motion.current.momentum) return;
       const check = setTimeout(() => {
-        if (gesture.current !== before || visibleIds.current.has(checkId)) return;
+        const active = motion.current;
+        if (active.gesture !== before || active.dragging || active.momentum || visibleIds.current.has(checkId)) return;
         attempts.current = 0;
         scroll();
       }, 120);
       return () => {clearTimeout(check); clearTimeout(timer.current);};
     }
-    if (!targetId || pending || !ready || positioned.current === screen) return;
+    if (kind === 'settled' || positioned.current === screen) return;
     if (index < 0) {
       if (!jump || !itemId) return;
       // A new arrival can move the target across a page boundary between locate and snapshot.
@@ -103,13 +109,13 @@ export function useArchiveDestination<T>(
       cancelAnimationFrame(frame);
       clearTimeout(timer.current);
     };
-  }, [ready, index, itemId, targetId, screen, jump, pending, scroll, checkId]);
+  }, [ready, index, itemId, kind, screen, jump, pending, scroll, checkId]);
   const showing = index >= 0;
   useEffect(() => {
     if (!showing || !jump) return;
     const end = setTimeout(() => setJump(null), 3000);
     return () => clearTimeout(end);
   }, [jump, showing]);
-  const canExtend = () => ready && !pending && (!targetId || index < 0 || positioned.current === screen);
-  return { fromHome, clear, itemId, notice, pending, onScrollToIndexFailed, canExtend, visibleIds, gesture };
+  const canExtend = () => ready && !pending && (kind !== 'jump' || positioned.current === screen);
+  return { fromHome, clear, itemId, notice, pending, onScrollToIndexFailed, canExtend, visibleIds, motion };
 }

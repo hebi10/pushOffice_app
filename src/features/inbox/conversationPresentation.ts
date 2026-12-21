@@ -25,6 +25,12 @@ export function bubbleInfo(items: InboxItem[], index: number) {
 }
 
 export type RoomEdge = 'older' | 'newer';
+export type PendingEdge = {side:RoomEdge; retry:boolean};
+
+export function queueRoomEdge(previous: PendingEdge | undefined, side: RoomEdge, retry: boolean) {
+  return previous?.retry && !retry ? previous : {side,retry};
+}
+
 const WINDOW_SIZE = 100;
 
 export function edgeRequest(data: InboxSnapshot, direction: RoomEdge) {

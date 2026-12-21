@@ -13,6 +13,16 @@ const home = { ...archiveRoot(false), page: 2 };
 const found = { status:'ready', packageName:'com.kakao.talk', name:'카카오톡', canGroup:true,
   groupingEnabled:true, page:3, roomName:'기획팀', roomKey:'account-A', itemId:'notice-61' };
 
+test('only a real initial jump blocks auto loading, not a window shift or live-end resume',()=>{
+  const rows=[{id:'a'},{id:'b'}];
+  assert.deepEqual(navigation.archiveScrollTarget(rows,'b'),{kind:'jump',index:1});
+  assert.deepEqual(navigation.archiveScrollTarget(rows,'b',null),{kind:'settled',index:-1});
+  assert.deepEqual(navigation.archiveScrollTarget(rows,'b','expired'),{kind:'settled',index:-1});
+  assert.deepEqual(navigation.archiveScrollTarget(rows,'b','a'),{kind:'jump',index:0});
+  assert.deepEqual(navigation.archiveScrollTarget(rows,undefined,undefined,'a'),{kind:'preserve',index:0});
+  assert.deepEqual(navigation.archiveScrollTarget(rows,'expired'),{kind:'missing',index:-1});
+});
+
 test('home opens the exact room page, keeping app fallback distinct from unclassified items', () => {
   assert.equal(typeof navigation.archiveDestination, 'function');
   const target = navigation.archiveDestination(found);
