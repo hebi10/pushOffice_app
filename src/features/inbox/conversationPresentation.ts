@@ -33,13 +33,20 @@ export function queueRoomEdge(previous: PendingEdge | undefined, side: RoomEdge,
 
 const WINDOW_SIZE = 100;
 
-/** Pick a retained message before replacing the data. Android may report old view tokens for new cells. */
+/** Resolve the visible ID before either end of the inverted window shifts the native offsets. */
 export function trimmedRoomAnchor(before: InboxSnapshot, after: InboxSnapshot, visibleId: string | null) {
-  if (!after.accessGranted || !after.settings.enabled || !after.items.length) return;
-  const removed = before.items.findIndex(item=>item.id === after.items[0].id);
-  if (removed <= 0) return;
-  const retained = before.items.slice(removed);
-  return retained.find(item=>item.id === visibleId)?.id ?? retained[retained.length-1]?.id;
+  if (!after.accessGranted || !after.settings.enabled || !before.items.length || !after.items.length) return;
+  const first = before.items[0].id;
+  const next = after.items[0].id;
+  if (first === next) return;
+  const prepended = after.items.some(item=>item.id === first);
+  if (!prepended && !before.items.some(item=>item.id === next)) return;
+  if (visibleId && before.items.some(item=>item.id === visibleId) && after.items.some(item=>item.id === visibleId)) {
+    return visibleId;
+  }
+  // A missing view token at the loading threshold must fall back to the edge we just crossed.
+  const boundary = prepended ? first : before.items[before.items.length - 1].id;
+  return after.items.some(item=>item.id === boundary) ? boundary : undefined;
 }
 
 /** A normal fling may leave the old bubble behind. A whole discarded page is a layout shift. */
