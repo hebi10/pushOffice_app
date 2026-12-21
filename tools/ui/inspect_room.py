@@ -138,20 +138,26 @@ def seed():
                 asset = "calendar" if n == 31 else "home"
                 photo = Path(f"assets/images/illustration-{asset}.jpg").read_bytes()
                 db.execute("INSERT INTO inbox_photos(id,jpeg) VALUES(?,?)", (f"item-{n}", photo))
+        # Keep the target room deterministic while exercising the app with 100,000 archived rows.
+        db.execute("""WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<99909)
+            INSERT INTO inbox_items(id,fingerprint,sourceApp,packageName,title,body,receivedAt,kind,
+              suggestedTitle,state)
+            SELECT 'old-'||i, 'archive-'||i, '연습 일반 앱', 'kr.example.archive', '기록',
+              '이전 기록 '||i, ?-i, 'memo', '', 'ignore' FROM seq""", (int(first.timestamp() * 1000),))
         db.commit()
-        require(db.execute("SELECT count(*),sum(hasImage) FROM inbox_items").fetchone() == (91, 2),
+        require(db.execute("SELECT count(*),sum(hasImage) FROM inbox_items").fetchone() == (100000, 2),
                 "Archive triggers or test data missing")
     write_private(DB, local.read_bytes())
     adb("shell", "run-as", APP, "mkdir", "-p", "shared_prefs")
     # This fixture tests reading a previously configured archive, not the consent flow.
     write_private("shared_prefs/push_office_inbox_v1.xml", b"""<map>
         <string name="session">po7-test</string>
-        <set name="packages"><string>kr.example.roomdemo</string></set>
+        <set name="packages"><string>kr.example.roomdemo</string><string>kr.example.archive</string></set>
         <long name="since" value="0"/><int name="days" value="90"/>
         <boolean name="optionsConfirmed" value="true"/>
         <boolean name="preferredImages" value="true"/><boolean name="preferredConversations" value="true"/>
         </map>""")
-    REPORT.update(rows=91, photos=2, firstDate=first.date().isoformat())
+    REPORT.update(archiveRows=100000, rows=91, photos=2, firstDate=first.date().isoformat())
     return first.date()
 
 
@@ -251,14 +257,24 @@ def scroll_past_page(older):
     raise CheckFailed("Did not advance beyond the first 30 rows: " + action)
 
 
+def memory_kb():
+    output = adb("shell", "dumpsys", "meminfo", APP).decode(errors="replace")
+    total = re.search(r"TOTAL PSS:\s*([\d,]+)", output)
+    require(total is not None, "No app memory measurement")
+    return int(total[1].replace(",", ""))
+
+
 def inspect(first):
     REPORT["stage"] = "app and room"
     locate("R046", part=True, timeout=90)
     tap("앱 구분", bottom=True, part=True)
     tap(SOURCE, part=True)
     capture("01-rooms", ROOM, part=True)
+    REPORT["initialPssKb"] = memory_kb()
+    start = time.monotonic()
     tap(ROOM, part=True)
     locate("R091", part=True)
+    REPORT["roomOpenWithAutomationMs"] = round((time.monotonic() - start) * 1000)
     capture("02-latest", "전체 91건")
     scroll_past_page(older=True)
 
@@ -310,6 +326,12 @@ def inspect(first):
     tap("사진 모아보기")
     capture("14-keyword-only", "검색 결과 3건")
     tap("검색 닫기")
+    locate("전체 91건")
+    REPORT["finalPssKb"] = memory_kb()
+    REPORT["scenarioWithAutomationMs"] = round((time.monotonic() - start) * 1000)
+    tap("홈", bottom=True, part=True)
+    locate("R046", part=True)
+    tap("앱 구분", bottom=True, part=True)
     locate("전체 91건")
 
     REPORT["stage"] = "dark theme"
