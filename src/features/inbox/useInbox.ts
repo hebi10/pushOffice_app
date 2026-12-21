@@ -83,7 +83,7 @@ export function useInbox(query?: InboxRequest) {
         } else if (side && previous) {
           if (previous.total !== snapshot.total || previous.roomPending !== snapshot.roomPending) needsRefresh = true;
           snapshot = joinRoomPage(previous,snapshot,side);
-          if (side === 'older') trimmedId = trimmedRoomAnchor(previous,snapshot,position.current.id);
+          trimmedId = trimmedRoomAnchor(previous,snapshot,position.current.id);
         }
         if (room) {
           resume.current = null;

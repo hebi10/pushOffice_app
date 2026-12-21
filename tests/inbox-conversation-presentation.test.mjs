@@ -71,8 +71,25 @@ test('a head trim saves the old visible ID before Android can report the replace
   assert.equal(room.trimmedRoomAnchor(before,after,null),'52');
   assert.equal(room.trimmedRoomAnchor(before,after,'151'),'52');
   assert.equal(room.trimmedRoomAnchor(page(range(151,122),true,false),before,'123'),undefined);
-  assert.equal(room.trimmedRoomAnchor(after,before,'94'),undefined);
   assert.equal(room.trimmedRoomAnchor(before,{...after,accessGranted:false},'58'),undefined);
+});
+test('returning to recent messages or refreshing the window preserves the row already on screen',()=>{
+  // API 35: the swipe after R090–R097 showed R122–R130 when 30 newer rows arrived.
+  const before=page(range(100,1),false,true);
+  const next=room.joinRoomPage(before,page(range(130,101),true,true),'newer');
+  assert.equal(room.trimmedRoomAnchor(before,next,'94'),'94');
+  assert.equal(room.trimmedRoomAnchor(before,next,null),'100');
+  assert.equal(room.trimmedRoomAnchor(before,next,'1'),'100');
+  const refreshed=page(range(144,45),true,true);
+  assert.equal(room.trimmedRoomAnchor(before,refreshed,'94'),'94');
+  assert.equal(room.trimmedRoomAnchor(before,{...refreshed,settings:{enabled:false}},'94'),undefined);
+  assert.equal(room.trimmedRoomAnchor(before,page(range(300,201),true,true),'94'),undefined);
+});
+test('prepending a newer page after a home jump uses the original visible ID',()=>{
+  const before=page(range(60,31),true,true);
+  const next=room.joinRoomPage(before,page(range(90,61),true,true),'newer');
+  assert.equal(room.trimmedRoomAnchor(before,next,'55'),'55');
+  assert.equal(room.trimmedRoomAnchor(before,before,'55'),undefined);
 });
 test('the first, middle and final windows expose only the edges with more messages',()=>{
   for(const [older,newer] of [[false,false],[true,false],[true,true],[false,true]]) {
