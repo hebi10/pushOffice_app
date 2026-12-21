@@ -2,6 +2,7 @@ package expo.modules.pushoffice
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayInputStream
 
 class InboxAttachmentPolicyTest {
   @Test fun separatePostsWithTheSameKeyAndContentAreKeptButReplaysCollapse() {
@@ -49,5 +50,24 @@ class InboxAttachmentPolicyTest {
     assertNull(InboxAttachmentPolicy.sampleSize(8192, 8192))
     assertEquals(1, InboxAttachmentPolicy.sampleSize(640, 480))
     assertEquals(4, InboxAttachmentPolicy.sampleSize(3024, 4032))
+  }
+
+  @Test fun unknownSizeRequiresEofBeforeTheByteAndTimeLimits() {
+    val bytes = byteArrayOf(1, 2, 3)
+    fun load(data: ByteArray, length: Long, ready: () -> Boolean = { true }) =
+      InboxAttachmentPolicy.readBytes(ByteArrayInputStream(data), length, ready)
+    assertArrayEquals(bytes, load(bytes, -1))
+    assertArrayEquals(bytes, load(bytes, 3))
+    assertNull(load(bytes, 4))
+    assertNull(load(bytes, 4_000_001))
+    assertNull(load(bytes, 0))
+    assertNull(load(bytes, -2))
+    assertNull(load(byteArrayOf(), -1))
+    var polls = 0
+    assertNull(load(bytes, -1) { ++polls == 1 })
+    assertEquals(4_000_000, load(ByteArray(4_000_000), -1)?.size)
+    val over = ByteArrayInputStream(ByteArray(4_000_010))
+    assertNull(InboxAttachmentPolicy.readBytes(over, -1) { true })
+    assertEquals(9, over.available())
   }
 }

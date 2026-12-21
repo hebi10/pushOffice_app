@@ -80,13 +80,10 @@ internal object InboxStore {
         if (settings.session != session || !settings.allows(pkg, receivedAt) || receivedAt > now ||
           receivedAt <= settings.cutoff(now) || !InboxPolicy.accepts(title, body, settings.keywords)) return@withLock
         val room = roomKey?.takeIf { settings.conversations && it.isNotBlank() }
-        val photo = image?.takeIf { settings.images && it.size in 1..524288 }
-        val id = UUID.randomUUID().toString()
         val values = ContentValues().apply {
-          put("id", id)
+          put("id", UUID.randomUUID().toString())
           put("roomKey",room)
           put("roomName",roomName?.takeIf { room != null }?.take(120))
-          put("fingerprint", InboxAttachmentPolicy.fingerprint(pkg, key, title, body, room, eventKey, receivedAt, photo))
           put("sourceApp", label.ifBlank { pkg }.take(60))
           put("packageName", pkg)
           put("title", title)
@@ -102,8 +99,7 @@ internal object InboxStore {
           return@withLock
         }
         val inserted = db.atomic {
-          if (db.insertWithOnConflict("inbox_items",null,values,SQLiteDatabase.CONFLICT_IGNORE) < 0) return@atomic false
-          if (photo != null) db.execSQL("INSERT INTO inbox_photos(id,jpeg) VALUES (?,?)",arrayOf<Any>(id, photo))
+          if (!insertCapture(db, values, key, eventKey, image, settings, now)) return@atomic false
           InboxSettings.reconcile(context, db)
           true
         }
@@ -119,6 +115,37 @@ internal object InboxStore {
       storageError = true
       notifyChanged()
     }
+  }
+
+  // The caller holds ScheduleSerial and reconciles retention inside this same transaction.
+  internal fun insertCapture(db: SQLiteDatabase, values: ContentValues, key: String, eventKey: String?,
+    image: ByteArray?, settings: InboxSettings, now: Long): Boolean {
+    check(db.inTransaction())
+    val receivedAt = requireNotNull(values.getAsLong("receivedAt"))
+    val eventAt = eventKey?.toLongOrNull()
+    // A fresh post time must not revive a message from before consent or outside retention.
+    if (eventKey != null && (eventAt == null || eventAt !in settings.since..receivedAt ||
+        eventAt <= settings.cutoff(now))) return false
+    val photo = image?.takeIf { settings.images && it.size in 1..524288 }
+    fun field(name: String) = requireNotNull(values.getAsString(name))
+    val fingerprint = InboxAttachmentPolicy.fingerprint(field("packageName"), key,
+      field("title"), field("body"), values.getAsString("roomKey"), eventKey, receivedAt, photo)
+    values.put("fingerprint", fingerprint)
+    val id = if (db.insertWithOnConflict("inbox_items", null, values, SQLiteDatabase.CONFLICT_IGNORE) >= 0) {
+      field("id")
+    } else {
+      // Only the exact message (including package, notification key, room, title, body
+      // and message timestamp) can gain a photo. Never replace an already reviewed row.
+      if (photo == null || eventAt == null) return false
+      db.rawQuery("""SELECT id FROM inbox_items WHERE fingerprint=? AND hasImage=0
+        AND receivedAt BETWEEN ? AND ?""", arrayOf(fingerprint, eventAt.toString(), receivedAt.toString())).use {
+        if (!it.moveToFirst()) return false
+        it.getString(0)
+      }
+    }
+    // The existing inbox_image trigger sets hasImage and accounts for the bytes exactly once.
+    if (photo != null) db.execSQL("INSERT INTO inbox_photos(id,jpeg) VALUES (?,?)", arrayOf<Any>(id, photo))
+    return true
   }
 
   private fun Cursor.row() = columnNames.mapIndexedNotNull { i, name ->

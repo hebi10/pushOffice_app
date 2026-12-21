@@ -1,15 +1,19 @@
 package expo.modules.pushoffice
 
 import android.app.Notification
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 
 class InboxAttachmentDeviceTest {
   private val context = ApplicationProvider.getApplicationContext<Context>()
@@ -100,6 +104,119 @@ class InboxAttachmentDeviceTest {
     val extra = images.collect(update, "com.test", null, "가족", "도착", emptySet(), true, true, 10, 22)
     assertNull(extra.uri)
     assertNull(images.resolve("com.test", extra))
+  }
+
+  @Test fun delayedPhotoCompletesOnlyTheSameRetainedMessageOnce() {
+    SQLiteDatabase.create(null).use { db ->
+      db.execSQL("CREATE TABLE schedules(id TEXT)")
+      InboxStore.createTables(db)
+      InboxStore.upgradeArchive(db)
+      val pkg = "com.kakao.talk"
+      val settings = InboxSettings("session", setOf(pkg), emptySet(), 7, 10, optionsConfirmed = true)
+      val jpeg = byteArrayOf(1, 2, 3, 4)
+      fun post(id: String, image: ByteArray?, event: String = "20", room: String = "chat-a",
+        key: String = "key", now: Long = 40, config: InboxSettings = settings): Boolean {
+        val values = ContentValues().apply {
+          put("id", id)
+          put("sourceApp", "테스트")
+          put("packageName", pkg)
+          put("roomKey", room)
+          put("title", "민지")
+          put("body", "사진을 보냈습니다.")
+          put("receivedAt", now)
+          put("kind", "memo")
+          put("suggestedTitle", "사진")
+        }
+        return InboxStore.insertCapture(db, values, key, event, image, config, now)
+      }
+      db.beginTransaction()
+      try {
+        assertTrue(post("first", null, now = 25))
+        db.execSQL("UPDATE inbox_items SET state='ignore' WHERE id='first'")
+        val before = InboxStore.usage(db)
+        assertFalse(post("disabled", jpeg, config = settings.copy(preferredImages = false)))
+        assertFalse(post("before-consent", jpeg, config = settings.copy(since = 30)))
+        assertTrue(post("update", jpeg))
+        repeat(3) { assertFalse(post("repeat-$it", byteArrayOf(9), now = 41L + it)) }
+        assertEquals(before + 4, InboxStore.usage(db))
+        db.rawQuery("""SELECT i.id, i.receivedAt, i.state, i.hasImage, p.jpeg FROM inbox_items i
+          LEFT JOIN inbox_photos p ON p.id=i.id""", null).use {
+          assertEquals(1, it.count)
+          assertTrue(it.moveToFirst())
+          assertEquals("first", it.getString(0))
+          assertEquals(25L, it.getLong(1))
+          assertEquals("ignore", it.getString(2))
+          assertEquals(1, it.getInt(3))
+          assertArrayEquals(jpeg, it.getBlob(4))
+        }
+        assertTrue(post("other-message", jpeg, event = "21"))
+        assertTrue(post("other-room", jpeg, room = "chat-b"))
+        assertTrue(post("other-key", jpeg, key = "another"))
+        assertEquals(4L, android.database.DatabaseUtils.queryNumEntries(db, "inbox_photos"))
+        val expired = 8 * InboxSettings.DAY
+        assertEquals(4, settings.prune(db, expired))
+        assertFalse(post("expired", jpeg, now = expired))
+        assertEquals(0L, InboxStore.usage(db))
+        assertEquals(0L, android.database.DatabaseUtils.queryNumEntries(db, "inbox_items"))
+      } finally { db.endTransaction() }
+    }
+  }
+
+  @Test fun expandedPictureMustBelongToOneCurrentIncomingPhotoNotice() {
+    val bitmap = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
+    val sender = Person.Builder().setName("발신자").build()
+    val body = "사진을 보냈습니다."
+    fun notice(text: String = body, previous: Boolean = false, whenAt: Long = 20L, history: Boolean = false): Notification {
+      val style = NotificationCompat.MessagingStyle(Person.Builder().setName("나").build())
+      if (previous) style.addMessage(body, 15L, sender)
+      if (history) style.addHistoricMessage(NotificationCompat.MessagingStyle.Message(body, 15L, sender))
+      style.addMessage(text, 20L, sender)
+      return NotificationCompat.Builder(context, "synthetic-chat").setWhen(whenAt)
+        .setCategory(Notification.CATEGORY_MESSAGE).setStyle(style).build().apply {
+          this.`when` = whenAt
+          extras.putParcelable(Notification.EXTRA_PICTURE, bitmap)
+        }
+    }
+    try {
+      val current = read(notice(), groups = false)
+      assertNull(current.roomKey)
+      assertEquals("20", current.eventKey)
+      assertNotNull(images.resolve("com.test", current))
+      assertNull(read(notice(), pictures = false).picture)
+      assertNull(read(notice(previous = true)).picture)
+      assertNull(read(notice(history = true)).picture)
+      assertNull(read(notice(whenAt = 19L)).picture)
+      assertNull(read(notice("다음 메시지")).picture)
+      assertNull(read(notice("프로필 사진")).picture)
+      assertNull(read(notice("사진 한 번만 보기")).picture)
+      val caption = "여행 사진에 대해 물어볼게요"
+      val textOnly = images.collect(notice(caption), "com.test", null, "가족", caption, emptySet(),
+        false, true, 10L, 20L)
+      assertNull(textOnly.picture)
+      assertEquals("20", textOnly.eventKey)
+      val withUri = chat().apply { extras.putParcelable(Notification.EXTRA_PICTURE, bitmap) }
+      val direct = read(withUri)
+      assertNotNull(direct.uri)
+      assertNull(direct.picture)
+      assertNull(images.resolve("com.test", direct))
+    } finally { bitmap.recycle() }
+  }
+
+  @Test fun unknownLengthPipeCanDeliverARealPreviewButNotInvalidBytes() {
+    val source = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
+    val png = ByteArrayOutputStream()
+    try { assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, png)) }
+    finally { source.recycle() }
+    fun decode(bytes: ByteArray): Bitmap? {
+      val (input, output) = ParcelFileDescriptor.createPipe()
+      ParcelFileDescriptor.AutoCloseOutputStream(output).use { it.write(bytes) }
+      assertEquals(-1L, input.statSize)
+      return images.decode(input)
+    }
+    val decoded = requireNotNull(decode(png.toByteArray()))
+    try { assertEquals(32, decoded.width) } finally { decoded.recycle() }
+    assertNull(decode(byteArrayOf(1, 2, 3)))
+    assertNull(decode(byteArrayOf()))
   }
 
   @Test fun rejectsImagesAndConversationMetadataOnHiddenStaleOrBlockedMessages() {
