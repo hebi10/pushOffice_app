@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Inbox, type InboxItem, type InboxRequest, type InboxSnapshot } from './native';
-import { edgeRequest, joinRoomPage, roomPosition, roomRefresh, type RoomEdge } from './conversationPresentation';
+import { edgeRequest, joinRoomPage, queueRoomEdge, roomPosition, roomRefresh, type PendingEdge, type RoomEdge } from './conversationPresentation';
 
 export function useRetainedReview(
   data: InboxSnapshot | undefined, items: InboxItem[] | null, setItems: (value:null)=>void,
@@ -42,7 +42,7 @@ export function useInbox(query?: InboxRequest) {
     let roomData: InboxSnapshot | undefined;
     let busy = false;
     let needsRefresh = false;
-    let waitingEdge: RoomEdge | undefined;
+    let waitingEdge: PendingEdge | undefined;
     let failed: RoomEdge | undefined;
     if (resume.current?.query !== query) resume.current = null;
     position.current = {id:null, atBottom:!query?.anchorId};
@@ -51,7 +51,7 @@ export function useInbox(query?: InboxRequest) {
       if (AppState.currentState !== 'active') return;
       if (room && busy) {
         if (!side) needsRefresh = true;
-        else if (roomData && edgeRequest(roomData,side)) waitingEdge = side;
+        else if (roomData && edgeRequest(roomData,side)) waitingEdge = queueRoomEdge(waitingEdge,side,retry);
         return;
       }
       const previous = roomData;
@@ -116,7 +116,7 @@ export function useInbox(query?: InboxRequest) {
           } else if (waitingEdge) {
             const next = waitingEdge;
             waitingEdge = undefined;
-            if (next !== side) void read(next);
+            if (next.side !== side || next.retry) void read(next.side,next.retry);
           }
         }
       }
