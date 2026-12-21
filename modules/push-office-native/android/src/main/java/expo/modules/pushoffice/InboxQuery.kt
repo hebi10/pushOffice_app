@@ -84,6 +84,11 @@ internal object InboxQuery {
       }
     }
     if (!memo && query["photos"] == true) conditions.add("hasImage=1")
+    if (room != null) InboxRoomDates.read(query)?.let { dates ->
+      conditions.add("receivedAt>=? AND receivedAt<?")
+      args.add(dates.start.toString())
+      args.add(dates.endExclusive.toString())
+    }
     val search = (query["search"] as? String)?.trim().orEmpty()
     if (search.isNotEmpty()) {
       val fields = listOf("sourceApp","packageName","title","body") + if (memo) emptyList() else listOf("roomName")

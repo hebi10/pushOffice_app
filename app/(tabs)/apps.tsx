@@ -15,6 +15,7 @@ import { MemoEditor } from '@/src/features/inbox/MemoEditor';
 import type { InboxItem, InboxMemo } from '@/src/features/inbox/native';
 import { conversationGroupingEnabled, retentionLabel } from '@/src/features/inbox/retention';
 import { ReviewSheet } from '@/src/features/inbox/ReviewSheet';
+import { RoomDateFilter } from '@/src/features/inbox/RoomDateFilter';
 import { groupByPackage } from '@/src/features/inbox/review';
 import { useInbox, useRetainedReview } from '@/src/features/inbox/useInbox';
 import { useArchiveDestination } from '@/src/features/inbox/useArchiveDestination';
@@ -189,6 +190,7 @@ export default function AppsScreen() {
   if (pending) return <LoadState error={false} refresh={refresh} />;
   const roomAppIcon=rooms && data?.groups[0]?.latest.icon;
   const searchField=search && <AssistantTextField label={memos?'저장된 메모 검색':rooms?'채팅방 검색':'알림 검색'}
+    hideLabel={!!room}
     value={archive.search ?? ''} onChangeText={value=>setArchive(current=>changeArchive(current,{search:value}))}
     placeholder={rooms?'채팅방, 보낸 사람, 제목 또는 내용':app?'제목 또는 내용':'앱 이름, 제목 또는 내용'} />;
   return <>
@@ -208,11 +210,15 @@ export default function AppsScreen() {
       </View>
       <View style={{paddingHorizontal:16,gap:6,paddingBottom:8}}>
         {searchField}
+        {search && <RoomDateFilter value={archive.dates}
+          onChange={dates=>setArchive(current=>changeArchive(current,{dates}))}/>}
         {data && <View style={styles.wrap}>
           <Text style={[s.caption,{color:colors.text,borderWidth:1,borderColor:colors.divider,borderRadius:14,paddingHorizontal:9,paddingVertical:3}]}>
             미정리 {data.roomPending ?? 0}건
           </Text>
-          <Text style={[s.caption,{color:colors.textSecondary}]}>{photos?'사진 ':search?'검색 결과 ':'전체 '}{data.total}건</Text>
+          <Text accessibilityLiveRegion="polite" style={[s.caption,{color:colors.textSecondary}]}>
+            {search ? (photos?'사진 검색 결과 ':'검색 결과 ') : photos?'사진 ':'전체 '}{data.total}건
+          </Text>
         </View>}
         {room.key.startsWith('name:') && <Text style={[s.caption,{color:colors.textSecondary}]}>이름으로 묶었어요. 이름이 같은 다른 사람의 알림이 섞일 수 있어요.</Text>}
         {room.key==='' && <Notice>채팅방과 보낸 사람을 알 수 없는 알림이에요.</Notice>}
@@ -279,7 +285,8 @@ export default function AppsScreen() {
       </View>}
       ListEmptyComponent={!data ? <LoadState error={error} refresh={refresh} /> :
         <View style={card}>
-          <Notice>{request.search ? '검색 결과가 없어요.' : memos ? '홈에서 메모로 저장한 내용이 여기에 표시돼요.' :
+          <Notice>{archive.dates ? '선택한 날짜에 조건과 맞는 알림이 없어요.' :
+            request.search ? '검색 결과가 없어요.' : memos ? '홈에서 메모로 저장한 내용이 여기에 표시돼요.' :
             photos ? '사진이 포함된 알림이 없어요.' : app ? '아직 보관된 알림이 없어요.' : '보관 중인 알림이 없어요.'}</Notice>
           {!request.search && !memos && !app && !notice && <>
             <Text style={[s.body,{color:colors.text}]}>{data.accessGranted && data.settings.enabled && data.settings.packages.length ? '선택한 앱에서 새 알림이 오면 여기에 표시돼요.' : '알림을 읽을 앱을 선택하고 수집을 켜면 새 알림이 앱별로 모여요.'}</Text>
