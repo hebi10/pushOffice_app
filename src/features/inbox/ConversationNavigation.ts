@@ -105,6 +105,15 @@ export function archiveDestination(target: Destination): Archive | null {
   return {...list, page: target.page, ...(list.room ? {anchorId:target.itemId} : {})};
 }
 
+/** Undefined is first entry, null is an explicit return to the live end. */
+export function archiveScrollTarget(rows: Pick<InboxItem,'id'>[], initialId?: string,
+  restoreId?: string | null, checkId?: string) {
+  const id = checkId ?? (restoreId === undefined ? initialId : restoreId);
+  const index = id ? rows.findIndex(row => row.id === id) : -1;
+  if (index >= 0) return {kind:checkId ? 'preserve' : 'jump', index} as const;
+  return {kind:id && !checkId && restoreId === undefined ? 'missing' : 'settled', index} as const;
+}
+
 export type ArchiveRequest = { packageName: string; itemId?: string };
 
 /** Keep home IDs in memory. A new tap supersedes even a slow, already running lookup. */

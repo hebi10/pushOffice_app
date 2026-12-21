@@ -59,6 +59,13 @@ test('the first, middle and final windows expose only the edges with more messag
     assert.equal(room.edgeRequest(data,'newer')?.anchorId,newer?'3':undefined);
   }
 });
+test('automatic edge events do not discard an explicit retry during refresh',()=>{
+  const retry=room.queueRoomEdge(undefined,'older',true);
+  assert.deepEqual(retry,{side:'older',retry:true});
+  assert.equal(room.queueRoomEdge(retry,'older',false),retry);
+  assert.equal(room.queueRoomEdge(retry,'newer',false),retry);
+  assert.deepEqual(room.queueRoomEdge({side:'older',retry:false},'newer',false),{side:'newer',retry:false});
+});
 test('a home jump in the middle loads adjacent IDs both ways without replacing the first rows',()=>{
   const here=page(range(46,17),true,true);
   assert.deepEqual(room.edgeRequest(here,'older'),{anchorId:'17',direction:'older'});

@@ -67,7 +67,7 @@ export default function AppsScreen() {
     restoreRoomOffset.current=null;
     setReview(null); setDetail(null); setExamples(null); setArchive(next);
   },[]);
-  const {fromHome,clear,itemId,notice,pending,onScrollToIndexFailed,canExtend,visibleIds,gesture}=
+  const {fromHome,clear,itemId,notice,pending,onScrollToIndexFailed,canExtend,visibleIds,motion}=
     useArchiveDestination(list,archive,data,open,restoreId,checkId);
   const trackVisible = useCallback(({viewableItems}: {viewableItems:ViewToken<Row>[]})=>{
     visibleIds.current = new Set(viewableItems.map(token=>token.key));
@@ -229,7 +229,10 @@ export default function AppsScreen() {
       maintainVisibleContentPosition={room ? {minIndexForVisible:0,
         ...(!data?.hasNewer ? {autoscrollToTopThreshold:16} : {})} : undefined}
       onViewableItemsChanged={trackVisible}
-      onScrollBeginDrag={()=>{gesture.current++;}}
+      onScrollBeginDrag={()=>{motion.current.gesture++; motion.current.dragging=true;}}
+      onScrollEndDrag={()=>{motion.current.dragging=false;}}
+      onMomentumScrollBegin={()=>{motion.current.momentum=true;}}
+      onMomentumScrollEnd={()=>{motion.current.momentum=false;}}
       scrollEventThrottle={48}
       onScroll={({nativeEvent:event})=>{
         const offset=Math.max(0,event.contentOffset.y);
