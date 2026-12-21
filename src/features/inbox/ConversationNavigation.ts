@@ -5,6 +5,8 @@ export type Archive = {
   page: number;
   search: string | null;
   photos: boolean;
+  anchorId?: string;
+  beforeSearch?: {id:string; photos:boolean};
   app?: { packageName: string; name: string; canGroup: boolean; groupingEnabled: boolean };
   room?: { key: string; name: string };
   parent?: Archive;
@@ -21,11 +23,20 @@ export function archiveRequest(screen: Archive) {
     source: screen.app?.packageName ?? null,
     room: screen.room?.key ?? null,
     search, photos: screen.photos, page: screen.page, size: 30,
+    ...(screen.room && screen.anchorId ? {anchorId:screen.anchorId, direction:'around' as const} : {}),
   };
 }
 
 export function changeArchive(screen: Archive, filter: Partial<Pick<Archive, 'search' | 'photos' | 'view'>>): Archive {
-  return { ...screen, ...filter, page: 1 };
+  const next = { ...screen, ...filter, page: 1 };
+  delete next.anchorId;
+  return next;
+}
+
+export function beginArchiveSearch(screen: Archive, visibleId?: string | null): Archive {
+  const next = changeArchive(screen, {search:''});
+  if (screen.room && visibleId) next.beforeSearch = {id:visibleId, photos:screen.photos};
+  return next;
 }
 
 type GroupLabel = Pick<InboxItem, 'packageName' | 'sourceApp' | 'roomKey' | 'roomName'>;
@@ -56,7 +67,13 @@ export function syncGroupingPreference(screen: Archive, groupingEnabled: boolean
 }
 
 export function archiveBack(screen: Archive): Archive | undefined {
-  if (screen.search !== null) return changeArchive(screen, { search: null });
+  if (screen.search !== null) {
+    const next = changeArchive(screen, {search:null});
+    const saved = screen.beforeSearch;
+    delete next.beforeSearch;
+    if (saved && screen.photos === saved.photos) next.anchorId = saved.id;
+    return next;
+  }
   if (screen.photos) return changeArchive(screen, { photos: false });
   return screen.parent;
 }
@@ -78,7 +95,7 @@ export function archiveDestination(target: Destination): Archive | null {
   const list = base.view === 'rooms' && room && !room.startsWith('name:')
     ? openArchiveGroup(base, {...target, sourceApp: target.name}, true, true)
     : changeArchive(base, {view: 'items'});
-  return {...list, page: target.page};
+  return {...list, page: target.page, ...(list.room ? {anchorId:target.itemId} : {})};
 }
 
 export type ArchiveRequest = { packageName: string; itemId?: string };

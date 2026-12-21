@@ -49,16 +49,17 @@ export function useArchiveDestination<T>(
   }, [pending, open, clear]));
 
   const itemId = jump?.screen === screen ? jump.request.itemId : undefined;
-  const index = itemId && data ? data.items.findIndex(item => item.id === itemId) : -1;
+  const targetId = itemId ?? screen.anchorId;
+  const index = targetId && data ? data.items.findIndex(item => item.id === targetId) : -1;
   const ready = !!data?.accessGranted && data.settings.enabled;
-  const positioned = useRef<Jump | null>(null);
+  const positioned = useRef<Archive | null>(null);
   const attempts = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scroll = useCallback(() => {
     if (index < 0 || !list.current) return;
-    positioned.current = jump;
+    positioned.current = screen;
     list.current.scrollToIndex({index, animated: false, viewPosition: 0.4});
-  }, [list, index, jump]);
+  }, [list, index, screen]);
   const onScrollToIndexFailed = useCallback(({averageItemLength}: {averageItemLength: number}) => {
     positioned.current = null;
     if (index < 0 || ++attempts.current > 4) return;
@@ -66,8 +67,9 @@ export function useArchiveDestination<T>(
     timer.current = setTimeout(scroll, 90);
   }, [index, list, scroll]);
   useEffect(() => {
-    if (!jump || !itemId || pending || !ready || positioned.current === jump) return;
+    if (!targetId || pending || !ready || positioned.current === screen) return;
     if (index < 0) {
+      if (!jump || !itemId) return;
       // A new arrival can move the target across a page boundary between locate and snapshot.
       setJump(null);
       if (jump.retried) showToast('목록이 변경됐어요. 홈에서 다시 선택해 주세요.');
@@ -83,7 +85,7 @@ export function useArchiveDestination<T>(
       cancelAnimationFrame(frame);
       clearTimeout(timer.current);
     };
-  }, [ready, index, itemId, jump, pending, scroll]);
+  }, [ready, index, itemId, targetId, screen, jump, pending, scroll]);
   const showing = index >= 0;
   useEffect(() => {
     if (!showing || !jump) return;

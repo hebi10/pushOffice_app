@@ -17,11 +17,13 @@ export type InboxMemo = {
 };
 export type InboxChoice = { id: string; kind: InboxKind; title: string; startAt?: number | null; expectedState?: 'pending' | 'ignore' };
 export type InboxRequest = {
+  anchorId?: string; direction?: 'older' | 'newer' | 'around';
   agendaDays?: 1|3|7|14;
   mode: 'settings' | 'home' | 'apps' | 'rooms' | 'items' | 'memos'; source?: string | null; room?: string | null;
   page?: number; size?: number; filter?: 'all' | 'schedule' | 'memo'; photos?: boolean; search?: string;
 };
 export type InboxSnapshot = {
+  hasOlder?: boolean; hasNewer?: boolean; anchorMissing?: boolean;
   roomPending?: number;
   groups: { latest: InboxItem; count: number; pending: number; hasRooms: boolean }[];
   apps: InboxApp[]; total: number; page: number; itemCount: number; usedBytes: number; storageError: boolean;

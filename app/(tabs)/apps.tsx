@@ -1,13 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, FlatList, Image, Pressable, Text, View } from 'react-native';
+import { BackHandler, FlatList, Image, Pressable, Text, View, type ViewToken } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AssistantButton, AssistantTextField, assistantStyles as s } from '@/src/components/AssistantUI';
 import { useTheme } from '@/src/contexts/ThemeContext';
-import { archiveBack, archiveRequest, archiveRoot, changeArchive, openArchiveGroup, syncGroupingPreference } from '@/src/features/inbox/ConversationNavigation';
-import { ConversationBubble, ConversationPageLink, ConversationRow } from '@/src/features/inbox/ConversationUI';
-import { roomPageLinks } from '@/src/features/inbox/conversationPresentation';
+import { archiveBack, archiveRequest, archiveRoot, beginArchiveSearch, changeArchive, openArchiveGroup, syncGroupingPreference } from '@/src/features/inbox/ConversationNavigation';
+import { ConversationBoundary, ConversationBubble, ConversationRow } from '@/src/features/inbox/ConversationUI';
 import { InboxPager } from '@/src/features/inbox/InboxPager';
 import { InboxPhoto } from '@/src/features/inbox/InboxPhoto';
 import { AppLabel, Badge, IconButton, LoadState, Notice, NotificationCard, Sheet, styles } from '@/src/features/inbox/InboxUI';
@@ -54,8 +53,13 @@ export default function AppsScreen() {
   const rooms = archive.view==='rooms';
   const search = archive.search!==null;
   const request = useMemo(()=>archiveRequest(archive), [archive]);
-  const {data, archiveAllowed, error, refreshing, refresh} = useInbox(request);
+  const {data, archiveAllowed, error, refreshing, refresh, edge, loadEdge, position} = useInbox(request);
   const list = useRef<FlatList<Row>>(null);
+  const dragging = useRef(false);
+  const trackVisible = useCallback(({viewableItems}: {viewableItems:ViewToken<Row>[]})=>{
+    const row = viewableItems[Math.floor(viewableItems.length / 2)]?.item;
+    if (row && 'receivedAt' in row) position.current.id = row.id;
+  },[position]);
   const roomOffset=useRef(0);
   const restoreRoomOffset=useRef<number|null>(null);
   const [examples,setExamples] = useState<InboxItem[]|null>(null);
@@ -73,6 +77,7 @@ export default function AppsScreen() {
     open(archiveRoot(showMemos));
   },[open,clear]);
   useEffect(()=>{
+    dragging.current=false;
     if (restoreRoomOffset.current!==null) return;
     if (rooms) roomOffset.current=0;
     list.current?.scrollToOffset({offset:0,animated:false});
@@ -113,8 +118,9 @@ export default function AppsScreen() {
   },[data,error,examples,app,reset,pending]);
   const toggleSearch=useCallback(()=>{
     setExamples(null);
-    setArchive(current=>changeArchive(current,{search:current.search===null ? '' : null}));
-  },[]);
+    const anchor = position.current.atBottom && !data?.hasNewer ? null : position.current.id;
+    setArchive(current=>current.search===null ? beginArchiveSearch(current,anchor) : archiveBack(current) ?? current);
+  },[data?.hasNewer,position]);
   useLayoutEffect(()=>{
     navigation.setOptions({headerShown:!room,headerRight:()=> <IconButton name={search?'close-outline':'search-outline'}
       label={search?'검색 닫기':'검색'} onPress={toggleSearch} />});
@@ -182,7 +188,6 @@ export default function AppsScreen() {
   };
   if (pending) return <LoadState error={false} refresh={refresh} />;
   const roomAppIcon=rooms && data?.groups[0]?.latest.icon;
-  const {older,newer}=roomPageLinks(data?.page ?? 1,data?.total ?? 0,request.size);
   const searchField=search && <AssistantTextField label={memos?'저장된 메모 검색':rooms?'채팅방 검색':'알림 검색'}
     value={archive.search ?? ''} onChangeText={value=>setArchive(current=>changeArchive(current,{search:value}))}
     placeholder={rooms?'채팅방, 보낸 사람, 제목 또는 내용':app?'제목 또는 내용':'앱 이름, 제목 또는 내용'} />;
@@ -216,11 +221,30 @@ export default function AppsScreen() {
     <FlatList<Row> ref={list} data={rows} inverted={!!room} style={{backgroundColor:rooms?colors.surface:colors.background}}
       contentContainerStyle={[s.content, (rooms || !!room) && {gap:0,paddingBottom:12}]}
       extraData={itemId} onScrollToIndexFailed={onScrollToIndexFailed}
-      onScroll={rooms && data ? e=>{roomOffset.current=Math.max(0,e.nativeEvent.contentOffset.y);} : undefined}
+      maintainVisibleContentPosition={room ? {minIndexForVisible:0,
+        ...(!data?.hasNewer ? {autoscrollToTopThreshold:16} : {})} : undefined}
+      onViewableItemsChanged={trackVisible}
+      onScrollBeginDrag={()=>{dragging.current=true;}}
+      scrollEventThrottle={48}
+      onScroll={({nativeEvent:event})=>{
+        const offset=Math.max(0,event.contentOffset.y);
+        if (rooms && data) roomOffset.current=offset;
+        if (!room || !data) return;
+        position.current.atBottom=offset<=16;
+        if (!dragging.current) return;
+        const height=event.layoutMeasurement.height;
+        if (offset<height*0.45 && data.hasNewer) loadEdge('newer');
+        else if (event.contentSize.height-offset<height*1.45 && data.hasOlder) loadEdge('older');
+      }}
+      onEndReached={room ? ()=>loadEdge('older') : undefined}
+      onStartReached={room ? ()=>{if (dragging.current) loadEdge('newer');} : undefined}
+      onStartReachedThreshold={0.45}
+      onEndReachedThreshold={0.45}
       keyExtractor={row=>'latest' in row ? (rooms ? 'room:'+(row.latest.roomKey ?? '') : 'app:'+row.latest.packageName) : row.id}
       refreshing={refreshing}
-      onRefresh={refresh} keyboardShouldPersistTaps="handled" renderItem={renderRow}
-      ListHeaderComponent={room ? (newer ? <ConversationPageLink onPress={()=>setArchive({...archive,page:newer})}/> : null) : <View style={styles.stack}>
+      onRefresh={room ? undefined : refresh} keyboardShouldPersistTaps="handled" renderItem={renderRow}
+      ListHeaderComponent={room ? <ConversationBoundary loading={edge.loading==='newer'} failed={edge.failed==='newer'}
+        retry={()=>loadEdge('newer',true)}/> : <View style={styles.stack}>
         <Text accessibilityRole="header" style={[s.heading,{fontWeight:'700',color:colors.text}]}>앱 구분</Text>
         <ArchiveTabs labels={['앱별 알림','저장된 메모']} second={memos} select={reset} />
         {!!notice && <View style={card}>
@@ -264,7 +288,8 @@ export default function AppsScreen() {
               <AssistantButton label="예시 앱 보기" secondary icon="eye-outline" onPress={()=>setExamples(sampleInbox().items)} />}
           </>}
         </View>}
-      ListFooterComponent={room ? (older ? <ConversationPageLink older onPress={()=>setArchive({...archive,page:older})}/> : null) : data && !examples ? <View style={styles.stack}>
+      ListFooterComponent={room ? <ConversationBoundary older loading={edge.loading==='older'} failed={edge.failed==='older'}
+        retry={()=>loadEdge('older',true)}/> : data && !examples ? <View style={styles.stack}>
         <InboxPager page={data.page} size={request.size} total={data.total} onPage={page=>setArchive({...archive,page})} />
         {rooms ? <Text style={[s.caption,{color:colors.textSecondary,paddingVertical:10,textAlign:'center'}]}>
           일반 알림 {retentionLabel(data.settings)} 보관 · 저장한 메모와 일정은 유지

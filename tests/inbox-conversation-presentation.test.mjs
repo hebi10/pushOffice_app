@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bubbleInfo, roomPageLinks, initialFor } from '../src/features/inbox/conversationPresentation.ts';
+import * as room from '../src/features/inbox/conversationPresentation.ts';
+const {bubbleInfo, initialFor} = room;
 
 const at=(d,h,m)=>new Date(2026,11,d,h,m).getTime();
 const item={title:' 윤아 ',sourceApp:'메시지',roomName:'프로젝트 팀',body:'회의 자료예요.',receivedAt:at(20,14,55)};
@@ -44,9 +45,56 @@ test('unknown senders keep separate labels and picture-only messages stay readab
   assert.equal(initialFor('  '),'?');
   assert.equal(initialFor('😊팀'),'😊');
 });
-test('room pages label older items at the top and newer at the bottom',()=>{
-  assert.deepEqual(roomPageLinks(1,30,30),{older:null,newer:null});
-  assert.deepEqual(roomPageLinks(1,79,30),{older:2,newer:null});
-  assert.deepEqual(roomPageLinks(2,79,30),{older:3,newer:1});
-  assert.deepEqual(roomPageLinks(3,79,30),{older:null,newer:2});
+
+// Native order is newest first, even for notifications posted in the same millisecond.
+const page=(ids,hasOlder,hasNewer)=>({
+  items:ids.map(id=>({id:String(id),receivedAt:1})),hasOlder,hasNewer, total:61,roomPending:4,
+  accessGranted:true,settings:{enabled:true,preferredConversations:true},
+});
+const range=(hi,lo)=>Array.from({length:hi-lo+1},(_,i)=>hi-i);
+test('the first, middle and final windows expose only the edges with more messages',()=>{
+  for(const [older,newer] of [[false,false],[true,false],[true,true],[false,true]]) {
+    const data=page([3,2,1],older,newer);
+    assert.equal(room.edgeRequest(data,'older')?.anchorId,older?'1':undefined);
+    assert.equal(room.edgeRequest(data,'newer')?.anchorId,newer?'3':undefined);
+  }
+});
+test('a home jump in the middle loads adjacent IDs both ways without replacing the first rows',()=>{
+  const here=page(range(46,17),true,true);
+  assert.deepEqual(room.edgeRequest(here,'older'),{anchorId:'17',direction:'older'});
+  assert.deepEqual(room.edgeRequest(here,'newer'),{anchorId:'46',direction:'newer'});
+  const past=room.joinRoomPage(here,page(range(16,1),false,true),'older');
+  assert.equal(room.edgeRequest(past,'older'),null);
+  const all=room.joinRoomPage(past,page(range(61,47),true,false),'newer');
+  assert.deepEqual(all.items.map(row=>row.id),range(61,1).map(String));
+  assert.equal(room.edgeRequest(all,'newer'),null);
+  assert.equal(room.edgeRequest(all,'older'),null);
+  assert.equal(room.edgeRequest(page([],false,false),'older'),null);
+});
+test('overlapping rows update their image, do not duplicate, and permission loss clears the window',()=>{
+  const here=page([4,3,2],true,false);
+  const more=page([2,1],false,true);
+  more.items[0].hasImage=true;
+  const merged=room.joinRoomPage(here,more,'older');
+  assert.deepEqual(merged.items.map(x=>x.id),['4','3','2','1']);
+  assert.equal(merged.items[2].hasImage,true);
+  const denied={...page([],false,false),accessGranted:false};
+  assert.equal(room.joinRoomPage(merged,denied,'newer').items.length,0);
+  assert.equal(room.joinRoomPage(merged,{...denied,accessGranted:true,settings:{enabled:false}},'older').items.length,0);
+});
+test('a long scroll keeps a bounded window and can immediately reload a discarded side',()=>{
+  const current=page(range(320,221),true,false);
+  const past=room.joinRoomPage(current,page(range(220,191),true,true),'older');
+  assert.ok(past.items.length<=100);
+  assert.equal(past.items.at(-1).id,'191');
+  assert.equal(past.hasNewer,true);
+  const back=room.joinRoomPage(past,page(range(320,291),true,false),'newer');
+  assert.deepEqual(back.items.map(x=>x.id),range(320,221).map(String));
+  assert.equal(back.hasOlder,true);
+});
+test('periodic reads follow only a reader already at the latest end',()=>{
+  const current=page([3,2,1],false,false);
+  assert.deepEqual(room.roomRefresh(current,'2',false),{anchorId:'2',direction:'around',size:30});
+  assert.deepEqual(room.roomRefresh(current,'2',true),{page:1,size:30});
+  assert.deepEqual(room.roomRefresh({...current,hasNewer:true},'2',true),{anchorId:'2',direction:'around',size:30});
 });

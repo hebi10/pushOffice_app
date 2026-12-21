@@ -17,7 +17,7 @@ test('home opens the exact room page, keeping app fallback distinct from unclass
   assert.equal(typeof navigation.archiveDestination, 'function');
   const target = navigation.archiveDestination(found);
   assert.deepEqual(archiveRequest(target), {mode:'items',source:kakao.packageName,room:'account-A',
-    size:30,search:'',page:3,photos:false});
+    size:30,search:'',page:3,photos:false,direction:'around',anchorId:'notice-61'});
   assert.equal(target.parent.view,'rooms');
   for (const roomKey of ['name:ambiguous', '', null]) {
     const all = navigation.archiveDestination({...found, roomKey});
@@ -148,4 +148,15 @@ test('global search shows individual items while memo search remains separate', 
   const memos = changeArchive(archiveRoot(true), { search: '회의' });
   assert.equal(archiveRequest(memos).mode, 'memos');
   assert.equal(archiveBack(archiveBack(memos)), undefined);
+});
+
+test('a search restores the previous bubble only for the same photo scope',()=>{
+  const view=navigation.archiveDestination(found);
+  const search=navigation.beginArchiveSearch(view,'msg-39');
+  assert.equal(archiveRequest(changeArchive(search,{search:'회의'})).anchorId,undefined);
+  const closed=archiveBack(changeArchive(search,{search:'회의'}));
+  assert.equal(archiveRequest(closed).anchorId,'msg-39');
+  assert.equal(archiveRequest(closed).direction,'around');
+  assert.equal(archiveRequest(archiveBack(changeArchive(search,{photos:true}))).anchorId,undefined);
+  assert.equal(archiveRequest(changeArchive(view,{photos:true})).anchorId,undefined);
 });

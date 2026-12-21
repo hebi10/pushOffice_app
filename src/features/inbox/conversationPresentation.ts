@@ -1,4 +1,4 @@
-import type { InboxItem } from './native';
+import type { InboxItem, InboxRequest, InboxSnapshot } from './native';
 
 export function initialFor(name: string) {
   return Array.from(name.trim())[0] || '?';
@@ -24,6 +24,43 @@ export function bubbleInfo(items: InboxItem[], index: number) {
     body: item.body.trim() || (item.hasImage ? '사진' : item.title.trim() || '내용 없는 알림') };
 }
 
-export function roomPageLinks(page: number, total: number, size: number) {
-  return { older: page * size < total ? page + 1 : null, newer: page > 1 ? page - 1 : null };
+export type RoomEdge = 'older' | 'newer';
+const WINDOW_SIZE = 100;
+
+export function edgeRequest(data: InboxSnapshot, direction: RoomEdge) {
+  const older = direction === 'older';
+  const boundary = data.items[older ? data.items.length - 1 : 0];
+  if (!boundary || !(older ? data.hasOlder : data.hasNewer)) return null;
+  return {anchorId: boundary.id, direction};
+}
+
+/** Preserve SQLite's order for equal timestamps. Only evict rows on the far side of the viewport. */
+export function joinRoomPage(current: InboxSnapshot, next: InboxSnapshot, direction: RoomEdge): InboxSnapshot {
+  if (!next.accessGranted || !next.settings.enabled || next.settings.preferredConversations === false ||
+      next.anchorMissing || !next.total) return next;
+  const incoming = new Map(next.items.map(row => [row.id, row]));
+  const retained = current.items.map(row => {
+    const updated = incoming.get(row.id);
+    incoming.delete(row.id);
+    return updated ?? row;
+  });
+  const older = direction === 'older';
+  const combined = older ? [...retained, ...incoming.values()] : [...incoming.values(), ...retained];
+  const trimmed = combined.length > WINDOW_SIZE;
+  return {
+    ...next,
+    items: older ? combined.slice(-WINDOW_SIZE) : combined.slice(0, WINDOW_SIZE),
+    hasOlder: older ? next.hasOlder : trimmed || current.hasOlder,
+    hasNewer: older ? trimmed || current.hasNewer : next.hasNewer,
+  };
+}
+
+/** Re-read the entire visible window so expiration, photo enrichment and review state are authoritative. */
+export function roomRefresh(data: InboxSnapshot, visibleId: string | null, atBottom: boolean): InboxRequest extends never ? never :
+  Pick<InboxRequest,'anchorId'|'direction'|'page'|'size'> {
+  const size = data.items.length > 30 ? WINDOW_SIZE : 30;
+  if (!data.items.length || (atBottom && !data.hasNewer)) return {page:1, size};
+  const middle = data.items[Math.floor(data.items.length / 2)];
+  const id = data.items.find(row => row.id === visibleId)?.id ?? middle.id;
+  return {anchorId:id, direction:'around', size};
 }

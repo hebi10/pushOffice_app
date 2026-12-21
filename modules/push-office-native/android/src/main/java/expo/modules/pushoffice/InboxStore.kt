@@ -180,6 +180,7 @@ internal object InboxStore {
       mapOf("settings" to settings.toMap(), "accessGranted" to granted, "organized" to organized,
         "items" to page.items, "groups" to page.groups, "apps" to page.apps, "page" to page.page, "total" to page.total,
         "roomPending" to page.roomPending,
+        "hasOlder" to page.hasOlder, "hasNewer" to page.hasNewer, "anchorMissing" to page.anchorMissing,
         "itemCount" to android.database.DatabaseUtils.queryNumEntries(db, "inbox_items"),
         "usedBytes" to usage(db), "storageError" to (active && storageError),
         "memos" to if (metadata) memos else page.memos, "sources" to sources)
