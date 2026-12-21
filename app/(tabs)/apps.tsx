@@ -54,7 +54,7 @@ export default function AppsScreen() {
   const rooms = archive.view==='rooms';
   const search = archive.search!==null;
   const request = useMemo(()=>archiveRequest(archive), [archive]);
-  const {data, archiveAllowed, error, refreshing, refresh, edge, loadEdge, position, restoreId, checkId} = useInbox(request);
+  const {data, archiveAllowed, error, refreshing, refresh, edge, loadEdge, position, restoreId, checkId, trimmedId} = useInbox(request);
   const list = useRef<FlatList<Row>>(null);
   const roomOffset=useRef(0);
   const restoreRoomOffset=useRef<number|null>(null);
@@ -68,7 +68,7 @@ export default function AppsScreen() {
     setReview(null); setDetail(null); setExamples(null); setArchive(next);
   },[]);
   const {fromHome,clear,itemId,notice,pending,onScrollToIndexFailed,canExtend,visibleIds,motion}=
-    useArchiveDestination(list,archive,data,open,restoreId,checkId);
+    useArchiveDestination(list,archive,data,open,restoreId,checkId,trimmedId);
   const trackVisible = useCallback(({viewableItems}: {viewableItems:ViewToken<Row>[]})=>{
     visibleIds.current = new Set(viewableItems.map(token=>token.key));
     const row = viewableItems[Math.floor(viewableItems.length / 2)]?.item;

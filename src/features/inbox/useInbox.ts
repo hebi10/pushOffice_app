@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Inbox, type InboxItem, type InboxRequest, type InboxSnapshot } from './native';
-import { edgeRequest, joinRoomPage, queueRoomEdge, roomPosition, roomRefresh, type PendingEdge, type RoomEdge } from './conversationPresentation';
+import { edgeRequest, joinRoomPage, queueRoomEdge, roomPosition, roomRefresh, trimmedRoomAnchor, type PendingEdge, type RoomEdge } from './conversationPresentation';
 
 export function useRetainedReview(
   data: InboxSnapshot | undefined, items: InboxItem[] | null, setItems: (value:null)=>void,
@@ -21,7 +21,7 @@ export function useRetainedReview(
 }
 
 export function useInbox(query?: InboxRequest) {
-  const [result, setData] = useState<{query?: InboxRequest; data: InboxSnapshot; restoreId?:string|null; checkId?:string}>();
+  const [result, setData] = useState<{query?: InboxRequest; data: InboxSnapshot; restoreId?:string|null; checkId?:string; trimmedId?:string}>();
   const resume = useRef<{query?:InboxRequest; id:string|null} | null>(null);
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -70,6 +70,7 @@ export function useInbox(query?: InboxRequest) {
         let snapshot = await (request ? Inbox.snapshot(request) : Inbox.snapshot());
         if (revision !== current) return;
         let checkId: string | undefined;
+        let trimmedId: string | undefined;
         // An expired edge cannot be merged. Re-read around the still visible message, or restart.
         if (room && snapshot.anchorMissing) {
           const visible = position.current.id;
@@ -82,6 +83,7 @@ export function useInbox(query?: InboxRequest) {
         } else if (side && previous) {
           if (previous.total !== snapshot.total || previous.roomPending !== snapshot.roomPending) needsRefresh = true;
           snapshot = joinRoomPage(previous,snapshot,side);
+          if (side === 'older') trimmedId = trimmedRoomAnchor(previous,snapshot,position.current.id);
         }
         if (room) {
           resume.current = null;
@@ -89,12 +91,15 @@ export function useInbox(query?: InboxRequest) {
           if (previous && previous.items[0]?.id !== snapshot.items[0]?.id && position.current.id &&
             (!position.current.atBottom || previous.hasNewer) &&
             snapshot.items.some(row=>row.id === position.current.id)) checkId = position.current.id;
+          if (!side && previous && checkId && request?.direction === 'around') {
+            trimmedId = trimmedRoomAnchor(previous,snapshot,checkId);
+          }
           roomData = snapshot;
           if (side === failed || (failed && !edgeRequest(snapshot,failed))) failed = undefined;
         }
         setError(false);
         setArchiveAllowed(snapshot.accessGranted && snapshot.settings.enabled);
-        setData({query, data: snapshot, restoreId, checkId});
+        setData({query, data: snapshot, restoreId, checkId, trimmedId});
       } catch {
         if (revision !== current) return;
         if (side) {
@@ -159,6 +164,7 @@ export function useInbox(query?: InboxRequest) {
   return { data: result?.query === query ? result?.data : undefined, archiveAllowed, error, refreshing,
     restoreId:result?.query === query ? result?.restoreId : undefined,
     checkId:result?.query === query ? result?.checkId : undefined,
+    trimmedId:result?.query === query ? result?.trimmedId : undefined,
     edge, position, loadEdge:useCallback((side:RoomEdge,retry=false)=>extend.current(side,retry),[]),
     refresh: useCallback(() => refresh.current(), []) };
 }
