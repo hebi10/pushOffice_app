@@ -81,9 +81,10 @@ export function useArchiveDestination<T>(
   }, [index, kind, list, scroll]);
   useLayoutEffect(() => {
     if (pending || !ready || !trimmedId || index < 0) return;
-    // Removing leading rows changes every offset. A stale native scroll event can
+    // Adding or removing leading rows changes every offset. A stale native scroll event can
     // otherwise trigger another read against the replacement window before it has settled.
     relocating.current = true;
+    attempts.current = 0;
     const gesture = motion.current.gesture;
     const align = () => {
       if (gesture === motion.current.gesture) scroll();
