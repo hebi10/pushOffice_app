@@ -88,12 +88,12 @@ internal object InboxRoomView {
   }
 
   fun read(db: SQLiteDatabase, pkg: String, where: String, args: Array<String>, room: String?,
-    requested: Int, size: Int, item: (Cursor) -> InboxRow): InboxQuery.Page {
+    requested: Int, size: Int, direction: String?, anchorRowId: Long?, item: (Cursor) -> InboxRow): InboxQuery.Page {
     val groups = linkedMapOf<String?, Group>()
-    // For a detail page, keep only the requested IDs and the last page in case
-    // expiration or a search shrinks the result set while the user is browsing.
-    val selected = mutableListOf<Group>()
-    val last = mutableListOf<Group>()
+    // A projection must count every match, but only one page on either side of
+    // the anchor is ever needed. Stop overwriting the ring once both sides fit.
+    val selected = LongArray(size * 2)
+    var anchorRank = -1
     var matches = 0
     var roomPending = 0
     forEachMatch(db, pkg, where, args, room) { cursor, key ->
@@ -103,22 +103,32 @@ internal object InboxRoomView {
         group.count++
         group.pending += cursor.getInt(3)
       } else {
-        if (matches % size == 0) last.clear()
-        val hit = Group(id, key)
-        last.add(hit)
-        if (matches / size == requested - 1) selected.add(hit)
+        if (anchorRowId == id) anchorRank = matches
+        val keep = when (direction) {
+          null -> matches / size < requested
+          "older" -> anchorRank >= 0 && matches - anchorRank in 1..size
+          "newer" -> anchorRank < 0
+          else -> anchorRank < 0 || matches - anchorRank < size
+        }
+        if (keep) selected[matches % selected.size] = id
         roomPending += cursor.getInt(3)
         matches++
       }
     }
     val total = if (room == null) groups.size else matches
-    if (total == 0) return InboxQuery.Page()
-    val page = requested.coerceAtMost((total - 1) / size + 1)
-    val visible = when {
-      room == null -> groups.values.asSequence().drop((page - 1) * size).take(size).toList()
-      page == requested -> selected
-      else -> last
-    }.associateBy { it.id }
+    val window = InboxRoomWindow(total, size, requested, direction, anchorRank)
+    val result = InboxQuery.Page(total, window.page, roomPending = roomPending,
+      hasOlder = room != null && window.hasOlder, hasNewer = room != null && window.hasNewer,
+      anchorMissing = window.anchorMissing)
+    if (window.start == window.end) return result
+    val visible = if (room == null) {
+      groups.values.asSequence().drop(window.start).take(size).associateBy { it.id }
+    } else {
+      (window.start until window.end).associate { index ->
+        val id = selected[index % selected.size]
+        id to Group(id, room.takeIf { it.isNotEmpty() })
+      }
+    }
     // Only the visible page crosses the native bridge. No notification text is
     // interpolated into SQL or used as a route parameter.
     val ids = visible.keys.map { it.toString() }.toTypedArray()
@@ -146,7 +156,6 @@ internal object InboxRoomView {
         }
       }
     }
-    return if (room == null) InboxQuery.Page(total, page, groups = rows)
-    else InboxQuery.Page(total, page, items = rows, roomPending = roomPending)
+    return if (room == null) result.copy(groups = rows) else result.copy(items = rows)
   }
 }

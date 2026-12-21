@@ -12,8 +12,11 @@ internal object InboxQuery {
   data class Page(
     val total: Int = 0, val page: Int = 1, val items: List<InboxRow> = emptyList(),
     val groups: List<InboxRow> = emptyList(), val memos: List<InboxRow> = emptyList(),
-    val apps: List<InboxRow> = emptyList(), val roomPending: Int = 0
+    val apps: List<InboxRow> = emptyList(), val roomPending: Int = 0,
+    val hasOlder: Boolean = false, val hasNewer: Boolean = false, val anchorMissing: Boolean = false
   )
+
+  private data class Anchor(val rowId: Long, val time: Long)
 
   private fun Cursor.row(): InboxRow = columnNames.mapIndexedNotNull { i, name ->
     when (name) {
@@ -55,7 +58,12 @@ internal object InboxQuery {
     val source = query["source"] as? String
     val room = if (mode == "items") query["room"] as? String else null
     val byRoom = mode == "rooms" || room != null
-    if (byRoom && (!grouping || source.isNullOrEmpty())) return Page()
+    val direction = query["direction"] as? String
+    if (direction != null) {
+      if (room == null) return Page(anchorMissing = true)
+      require(direction == "older" || direction == "newer" || direction == "around")
+    }
+    if (byRoom && (!grouping || source.isNullOrEmpty())) return Page(anchorMissing = direction != null)
     if (source != null) {
       conditions.add("packageName=?")
       args.add(source)
@@ -84,25 +92,34 @@ internal object InboxQuery {
     }
     val size = (query["size"] as? Number)?.toInt()?.takeIf { it in setOf(10,DEFAULT_SIZE,50,100,200) } ?: DEFAULT_SIZE
     val requestedPage = ((query["page"] as? Number)?.toInt() ?: 1).coerceAtLeast(1)
-    if (byRoom && source != null && InboxRoomView.needsFallback(db, source)) {
-      return InboxRoomView.read(db, source, conditions.joinToString(" AND "), args.toTypedArray(),
-        room, requestedPage, size) { it.row() }
-    }
-    if (room != null) {
+    val infer = byRoom && source != null && InboxRoomView.needsFallback(db, source)
+    if (room != null && !infer) {
       if (room.isEmpty()) conditions.add("roomKey IS NULL")
       else { conditions.add("roomKey=?"); args.add(room) }
     }
-    val where = if (conditions.isEmpty()) "" else " WHERE " + conditions.joinToString(" AND ")
+    val predicate = conditions.joinToString(" AND ")
+    val where = if (predicate.isEmpty()) "" else " WHERE $predicate"
+    val values = args.toTypedArray()
+    // Resolve the opaque ID under the same filters. Inferred membership is checked
+    // during projection, before returning any rows. No cursor or rowid crosses the bridge.
+    val anchorId = query["anchorId"] as? String
+    val anchor = if (direction == null || anchorId.isNullOrBlank()) null else db.rawQuery(
+      "SELECT rowid,receivedAt FROM inbox_items$where AND id=?", values + anchorId
+    ).use { if (it.moveToFirst()) Anchor(it.getLong(0), it.getLong(1)) else null }
+    if (infer && source != null) {
+      return InboxRoomView.read(db, source, predicate, values, room, requestedPage, size,
+        direction, anchor?.rowId) { it.row() }
+    }
+    if (room != null) {
+      return roomPage(db, " FROM inbox_items$where", values, requestedPage, size, direction, anchor)
+    }
     val group = when (mode) {
       "apps" -> " GROUP BY packageName"
       "rooms" -> " GROUP BY roomKey"
       else -> ""
     }
     val from = " FROM $table$where$group"
-    val values = args.toTypedArray()
-    val counts = if (room == null) "SELECT count(*),0 FROM (SELECT 1$from)"
-      else "SELECT count(*),sum(state='pending')$from"
-    val (total, roomPending) = db.rawQuery(counts, values).use { it.moveToFirst(); it.getInt(0) to it.getInt(1) }
+    val total = db.rawQuery("SELECT count(*) FROM (SELECT 1$from)", values).use { it.moveToFirst(); it.getInt(0) }
     val page = requestedPage.coerceAtMost((total - 1).coerceAtLeast(0) / size + 1)
     val limit = " LIMIT $size OFFSET " + ((page - 1) * size)
     if (group.isNotEmpty()) {
@@ -134,6 +151,40 @@ internal object InboxQuery {
       null).use { c ->
       buildList { while (c.moveToNext()) add(mapOf("packageName" to c.getString(0), "name" to c.getString(1))) }
     }
-    return Page(total,page,items=rows,apps=apps,roomPending=roomPending)
+    return Page(total,page,items=rows,apps=apps)
+  }
+
+  private fun roomPage(db: SQLiteDatabase, from: String, values: Array<String>, requested: Int,
+    size: Int, direction: String?, anchor: Anchor?): Page {
+    // Count only once for the full filter. The cursor constrains the rows, never the badges.
+    val position = if (anchor == null) "-1" else "sum(receivedAt>? OR (receivedAt=? AND rowid>?))"
+    val key = if (anchor == null) emptyArray<String>() else arrayOf(
+      anchor.time.toString(), anchor.time.toString(), anchor.rowId.toString())
+    val counts = "SELECT count(*),sum(state='pending'),$position$from"
+    val (total, pending, rank) = db.rawQuery(counts, key + values).use {
+      it.moveToFirst()
+      Triple(it.getInt(0), it.getInt(1), it.getInt(2))
+    }
+    val window = InboxRoomWindow(total, size, requested, direction, rank)
+    val result = Page(total, window.page, roomPending = pending, hasOlder = window.hasOlder,
+      hasNewer = window.hasNewer, anchorMissing = window.anchorMissing)
+    if (window.start == window.end) return result
+
+    val newer = direction == "newer"
+    val adjacent = newer || direction == "older"
+    val order = if (newer) "ASC" else "DESC"
+    // Read the nearest neighbors first. Bound the index scan by receivedAt even
+    // when two notifications arrived in the same millisecond.
+    val edge = when (direction) {
+      "newer" -> " AND receivedAt>=? AND (receivedAt>? OR rowid>?)"
+      "older" -> " AND receivedAt<=? AND (receivedAt<? OR rowid<?)"
+      else -> ""
+    }
+    val offset = if (adjacent) "" else " OFFSET ${window.start}"
+    val sql = "SELECT *$from$edge ORDER BY receivedAt $order,rowid $order LIMIT $size$offset"
+    val rows = db.rawQuery(sql, if (adjacent) values + key else values).use { c ->
+      buildList { while (c.moveToNext()) add(c.row()) }
+    }
+    return result.copy(items = if (newer) rows.asReversed() else rows)
   }
 }

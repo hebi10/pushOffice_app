@@ -1,16 +1,17 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { FlatList } from 'react-native';
 import { showToast } from '@/src/components/ui/toast';
-import { archiveDestination, archiveRequests, archiveRoot, type Archive, type ArchiveRequest } from './ConversationNavigation';
+import { archiveDestination, archiveRequests, archiveRoot, archiveScrollTarget, type Archive, type ArchiveRequest } from './ConversationNavigation';
 import { Inbox, type InboxSnapshot } from './native';
+import { shouldRecoverPosition } from './conversationPresentation';
 import { usePendingArchive } from './useArchiveLaunch';
 
 type Jump = { screen: Archive; request: ArchiveRequest; retried: boolean };
 
 export function useArchiveDestination<T>(
   list: RefObject<FlatList<T> | null>, screen: Archive, data: InboxSnapshot | undefined,
-  open: (screen: Archive) => void,
+  open: (screen: Archive) => void, restoreId?: string | null, checkId?: string, trimmedId?: string,
 ) {
   const pending = usePendingArchive();
   const [fromHome, setFromHome] = useState(false);
@@ -49,25 +50,75 @@ export function useArchiveDestination<T>(
   }, [pending, open, clear]));
 
   const itemId = jump?.screen === screen ? jump.request.itemId : undefined;
-  const index = itemId && data ? data.items.findIndex(item => item.id === itemId) : -1;
+  const {kind,index} = archiveScrollTarget(data?.items ?? [], itemId ?? screen.anchorId, restoreId, trimmedId ?? checkId);
   const ready = !!data?.accessGranted && data.settings.enabled;
-  const positioned = useRef<Jump | null>(null);
+  const positioned = useRef<Archive | null>(null);
+  const visibleIds = useRef(new Set<string>());
+  const motion = useRef({gesture:0, dragging:false, momentum:false});
+  const relocating = useRef(false);
+  useLayoutEffect(() => {
+    if (!ready) {
+      positioned.current = null;
+      visibleIds.current.clear();
+      motion.current = {gesture:0,dragging:false,momentum:false};
+    } else if (!pending && (kind === 'settled' || kind === 'preserve' || (kind === 'missing' && !itemId))) {
+      // A later refresh must never resurrect the original home target after resuming at the bottom.
+      positioned.current = screen;
+    }
+  }, [ready,pending,kind,itemId,screen]);
   const attempts = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scroll = useCallback(() => {
     if (index < 0 || !list.current) return;
-    positioned.current = jump;
+    positioned.current = screen;
     list.current.scrollToIndex({index, animated: false, viewPosition: 0.4});
-  }, [list, index, jump]);
+  }, [list, index, screen]);
   const onScrollToIndexFailed = useCallback(({averageItemLength}: {averageItemLength: number}) => {
-    positioned.current = null;
     if (index < 0 || ++attempts.current > 4) return;
+    if (kind === 'jump') positioned.current = null;
     list.current?.scrollToOffset({offset: index * averageItemLength, animated: false});
     timer.current = setTimeout(scroll, 90);
-  }, [index, list, scroll]);
+  }, [index, kind, list, scroll]);
+  useLayoutEffect(() => {
+    if (pending || !ready || !trimmedId || index < 0) return;
+    // Adding or removing leading rows changes every offset. A stale native scroll event can
+    // otherwise trigger another read against the replacement window before it has settled.
+    relocating.current = true;
+    attempts.current = 0;
+    const gesture = motion.current.gesture;
+    const align = () => {
+      if (gesture === motion.current.gesture) scroll();
+    };
+    const frame = requestAnimationFrame(align);
+    const settle = setTimeout(() => {
+      align();
+      relocating.current = false;
+    }, 170);
+    return () => {
+      relocating.current = false;
+      cancelAnimationFrame(frame);
+      clearTimeout(settle);
+      clearTimeout(timer.current);
+    };
+  }, [pending,ready,trimmedId,index,scroll]);
   useEffect(() => {
-    if (!jump || !itemId || pending || !ready || positioned.current === jump) return;
+    if (pending || !ready || trimmedId) return;
+    if (kind === 'preserve' && checkId && data) {
+      // Give native position maintenance a chance first. Don't fight a new user gesture.
+      const before = motion.current.gesture;
+      const moving = motion.current.dragging || motion.current.momentum;
+      const check = setTimeout(() => {
+        const active = motion.current;
+        if (active.gesture !== before || !shouldRecoverPosition(data.items, index, visibleIds.current,
+          moving || active.dragging || active.momentum)) return;
+        attempts.current = 0;
+        scroll();
+      }, 120);
+      return () => {clearTimeout(check); clearTimeout(timer.current);};
+    }
+    if (kind === 'settled' || positioned.current === screen) return;
     if (index < 0) {
+      if (!jump || !itemId) return;
       // A new arrival can move the target across a page boundary between locate and snapshot.
       setJump(null);
       if (jump.retried) showToast('목록이 변경됐어요. 홈에서 다시 선택해 주세요.');
@@ -83,12 +134,13 @@ export function useArchiveDestination<T>(
       cancelAnimationFrame(frame);
       clearTimeout(timer.current);
     };
-  }, [ready, index, itemId, jump, pending, scroll]);
+  }, [ready, index, itemId, kind, screen, jump, pending, scroll, checkId, trimmedId, data]);
   const showing = index >= 0;
   useEffect(() => {
     if (!showing || !jump) return;
     const end = setTimeout(() => setJump(null), 3000);
     return () => clearTimeout(end);
   }, [jump, showing]);
-  return { fromHome, clear, itemId, notice, pending, onScrollToIndexFailed };
+  const canExtend = () => ready && !pending && !relocating.current && (kind !== 'jump' || positioned.current === screen);
+  return { fromHome, clear, itemId, notice, pending, onScrollToIndexFailed, canExtend, visibleIds, motion };
 }

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { assistantStyles as s } from '@/src/components/AssistantUI';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { uiSpacing, uiTypography } from '@/src/lib/designTokens';
@@ -108,11 +108,19 @@ export function ConversationBubble({items,index,highlighted,onPress}: {
   </View>;
 }
 
-export function ConversationPageLink({older,onPress}: {older?:boolean;onPress:()=>void}) {
+export function ConversationBoundary({older, loading, failed, retry}: {
+  older?:boolean; loading:boolean; failed:boolean; retry:()=>void;
+}) {
   const {colors}=useTheme();
-  return <Pressable accessibilityRole="button" style={[styles.touch,styles.row]} onPress={onPress}>
-    <Ionicons name={older?'chevron-up':'chevron-down'} color={colors.textSecondary} size={16} />
-    <Text style={[uiTypography.button,{color:colors.textSecondary}]}>{older ? '이전 대화 보기' : '더 최근 대화 보기'}</Text>
+  const label = older ? '이전 대화' : '최근 대화';
+  if (loading) return <View style={[styles.touch,styles.row]} accessibilityLiveRegion="polite">
+    <ActivityIndicator color={colors.textSecondary} />
+    <Text style={[s.caption,{color:colors.textSecondary}]}>{label} 불러오는 중</Text>
+  </View>;
+  if (!failed) return null;
+  return <Pressable accessibilityRole="button" accessibilityLabel={label+' 다시 시도'} style={[styles.touch,styles.row]} onPress={retry}>
+    <Ionicons name="refresh" color={colors.primary} size={16} />
+    <Text style={[uiTypography.button,{color:colors.primary}]}>다시 시도</Text>
   </Pressable>;
 }
 

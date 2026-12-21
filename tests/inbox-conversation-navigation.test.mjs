@@ -13,11 +13,21 @@ const home = { ...archiveRoot(false), page: 2 };
 const found = { status:'ready', packageName:'com.kakao.talk', name:'카카오톡', canGroup:true,
   groupingEnabled:true, page:3, roomName:'기획팀', roomKey:'account-A', itemId:'notice-61' };
 
+test('only a real initial jump blocks auto loading, not a window shift or live-end resume',()=>{
+  const rows=[{id:'a'},{id:'b'}];
+  assert.deepEqual(navigation.archiveScrollTarget(rows,'b'),{kind:'jump',index:1});
+  assert.deepEqual(navigation.archiveScrollTarget(rows,'b',null),{kind:'settled',index:-1});
+  assert.deepEqual(navigation.archiveScrollTarget(rows,'b','expired'),{kind:'settled',index:-1});
+  assert.deepEqual(navigation.archiveScrollTarget(rows,'b','a'),{kind:'jump',index:0});
+  assert.deepEqual(navigation.archiveScrollTarget(rows,undefined,undefined,'a'),{kind:'preserve',index:0});
+  assert.deepEqual(navigation.archiveScrollTarget(rows,'expired'),{kind:'missing',index:-1});
+});
+
 test('home opens the exact room page, keeping app fallback distinct from unclassified items', () => {
   assert.equal(typeof navigation.archiveDestination, 'function');
   const target = navigation.archiveDestination(found);
   assert.deepEqual(archiveRequest(target), {mode:'items',source:kakao.packageName,room:'account-A',
-    size:30,search:'',page:3,photos:false});
+    size:30,search:'',page:3,photos:false,direction:'around',anchorId:'notice-61'});
   assert.equal(target.parent.view,'rooms');
   for (const roomKey of ['name:ambiguous', '', null]) {
     const all = navigation.archiveDestination({...found, roomKey});
@@ -148,4 +158,16 @@ test('global search shows individual items while memo search remains separate', 
   const memos = changeArchive(archiveRoot(true), { search: '회의' });
   assert.equal(archiveRequest(memos).mode, 'memos');
   assert.equal(archiveBack(archiveBack(memos)), undefined);
+});
+
+test('a search restores the previous bubble only for the same photo scope',()=>{
+  const view=navigation.archiveDestination(found);
+  const search=navigation.beginArchiveSearch(view,'msg-39');
+  assert.equal(archiveRequest(search).anchorId,'msg-39');
+  assert.equal(archiveRequest(changeArchive(search,{search:'회의'})).anchorId,undefined);
+  const closed=archiveBack(changeArchive(search,{search:'회의'}));
+  assert.equal(archiveRequest(closed).anchorId,'msg-39');
+  assert.equal(archiveRequest(closed).direction,'around');
+  assert.equal(archiveRequest(archiveBack(changeArchive(search,{photos:true}))).anchorId,undefined);
+  assert.equal(archiveRequest(changeArchive(view,{photos:true})).anchorId,undefined);
 });
