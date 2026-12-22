@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "Push Office",
+    "name": "푸시오피스",
     "slug": "pushOffice_app",
     "version": "1.1.0",
     "orientation": "default",
-    "icon": "./assets/images/push-office-icon.png",
+    "icon": "./assets/images/push-office-launcher.png",
     "scheme": "pushofficeapp",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -13,9 +13,9 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#F7F8FA",
-        "foregroundImage": "./assets/images/push-office-adaptive-foreground.png",
-        "monochromeImage": "./assets/images/push-office-adaptive-monochrome.png"
+        "backgroundColor": "#0C4FE5",
+        "foregroundImage": "./assets/images/push-office-launcher-foreground.png",
+        "monochromeImage": "./assets/images/push-office-launcher-foreground.png"
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,

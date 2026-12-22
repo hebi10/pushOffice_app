@@ -42,7 +42,15 @@ test('10-B retains app identity and valid release versionCode when icons change'
   assert.ok(Number.isInteger(config.android.versionCode));
   assert.ok(config.android.versionCode >= 3 && config.android.versionCode <= 2100000000,
     'Release must retain a valid nondecreasing versionCode');
-  assert.equal(config.android.adaptiveIcon.backgroundColor, '#F7F8FA');
+  assert.equal(config.name, '푸시오피스');
+  assert.equal(config.icon, './assets/images/push-office-launcher.png');
+  assert.deepEqual(pngSize(config.icon), [1024, 1024]);
+  const adaptive = config.android.adaptiveIcon;
+  assert.equal(adaptive.backgroundColor, '#0C4FE5');
+  assert.equal(adaptive.foregroundImage, './assets/images/push-office-launcher-foreground.png');
+  assert.equal(adaptive.monochromeImage, adaptive.foregroundImage);
+  assert.deepEqual(pngSize(adaptive.foregroundImage), [1024, 1024]);
+  assert.equal(image(adaptive.foregroundImage)[25], 6, 'The launcher foreground must be an RGBA PNG');
   const splash = config.plugins.find(p => Array.isArray(p) && p[0] === 'expo-splash-screen')[1];
   assert.equal(splash.backgroundColor, '#F7F8FA');
   assert.equal(splash.dark.backgroundColor, '#111315');
