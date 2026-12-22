@@ -42,7 +42,7 @@ test('10-B retains app identity and valid release versionCode when icons change'
   assert.ok(Number.isInteger(config.android.versionCode));
   assert.ok(config.android.versionCode >= 3 && config.android.versionCode <= 2100000000,
     'Release must retain a valid nondecreasing versionCode');
-  assert.equal(config.name, '푸시오피스');
+  assert.equal(config.name, '알림로그');
   assert.equal(config.icon, './assets/images/push-office-launcher.png');
   assert.deepEqual(pngSize(config.icon), [1024, 1024]);
   const adaptive = config.android.adaptiveIcon;
