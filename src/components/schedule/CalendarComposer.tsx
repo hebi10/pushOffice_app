@@ -26,7 +26,7 @@ export function CalendarComposer({ entry, addButton }: Props) {
   const button = (label: string, onPress: () => void, active = false, disabled = false) => (
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={label}
       disabled={busy || disabled} accessibilityState={{ disabled: busy || disabled, selected: active }}
-      onPress={onPress} style={[styles.action, active && { backgroundColor: colors.primary }]}>
+      onPress={onPress} style={[styles.action, active && { backgroundColor: colors.primary }, disabled && { opacity: 0.45 }]}>
       <Text style={[styles.actionText, { color: active ? colors.onPrimary : colors.text }]}>{label}</Text>
     </TouchableOpacity>
   );
@@ -36,7 +36,7 @@ export function CalendarComposer({ entry, addButton }: Props) {
       {dirty && (
         <View accessibilityLiveRegion="polite">
           <Text numberOfLines={2} style={[styles.preview, { color: different ? colors.primary : colors.text }]}>
-            {[target, when, preview?.title].filter(Boolean).join(' · ')}
+            {[target + ' (' + dayjs(preview?.date ?? selected).format('dd') + ')', when, preview?.title].filter(Boolean).join(' · ')}
           </Text>
           {(timeInvalid || preview?.message) && (
             <Text style={[uiTypography.caption, { color: colors.textSecondary }]}>
@@ -71,7 +71,7 @@ export function CalendarComposer({ entry, addButton }: Props) {
           {different && button('선택일로', entry.useSelected)}
           <View style={styles.grow} />
           {button('상세', () => { void entry.submit(true); }, false, timeInvalid)}
-          {canSave && button(busy ? '저장 중' : saveLabel, () => { void entry.submit(false); }, true)}
+          {button(busy ? '저장 중' : saveLabel, () => { void entry.submit(false); }, canSave, !canSave)}
         </View>
       )}
     </View>

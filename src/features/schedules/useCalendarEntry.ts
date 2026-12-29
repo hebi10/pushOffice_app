@@ -56,16 +56,16 @@ export function useCalendarEntry(selected: string, onSaved: (date: string) => vo
     const finish = () => { clear(); after(); };
     if (!dirty) return finish();
     Alert.alert('입력한 내용을 지울까요?', '저장하지 않은 내용이 사라집니다.', [
-      { text: '계속 작성', style: 'cancel' }, { text: '지우기', onPress: finish },
+      { text: '계속 작성', style: 'cancel' }, { text: '작성 취소', onPress: finish },
     ]);
   }, [clear, dirty]);
   const changeDay = useCallback((target: string, after: () => void, cancel?: () => void) => {
     if (lock.current) return cancel?.();
     if (!dirty || target === selected) return after();
     const label = dayjs(target).format('YYYY년 M월 D일');
-    Alert.alert('입력 중인 일정도 옮길까요?', label + '로 날짜를 바꾸고 입력 내용은 유지합니다.', [
-      { text: '취소', style: 'cancel', onPress: cancel },
-      { text: '함께 이동', onPress: () => { setDraft(old => moveDraft(old, target)); after(); } },
+    Alert.alert(label + '로 옮길까요?', '입력 내용은 그대로 유지됩니다.', [
+      { text: '계속 작성', style: 'cancel', onPress: cancel },
+      { text: '날짜 변경', onPress: () => { setDraft(old => moveDraft(old, target)); after(); } },
     ]);
   }, [dirty, selected]);
 

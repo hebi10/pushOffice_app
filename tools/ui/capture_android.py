@@ -777,6 +777,24 @@ try:
     if find("TodayQA1") is None:
         raise RuntimeError("Selected-day agenda jump did not expose the first actual schedule")
     screenshot("23c-calendar-today-three-list", "three-item calendar agenda after the selected-day jump")
+
+    # Stay in this disposable fixture. Two days ahead avoids today's overnight events.
+    tap_exact("팝업으로 보기")
+    tap_exact("다음 날짜")
+    tap_exact("다음 날짜")
+    require_screen("일정 0건")
+    type_field("달력 일정 빠른 입력", "15:00%sInlineQA")
+    require_screen("InlineQA")
+    tap_exact("목록으로 보기")
+    require_screen("InlineQA")
+    tap_exact("팝업으로 보기")
+    require_screen("InlineQA")
+    tap_exact("저장")
+    require_screen("일정 1건")
+    require_screen("InlineQA")
+    if find("입력 지우기") is not None:
+        raise RuntimeError("Calendar saved row is still an uncommitted draft")
+    tap_exact("하루 일정 닫기")
 except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as exc:
     WARNINGS.append(f"Populated calendar fixture: {exc}")
 
