@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import {
+  AccessibilityInfo, BackHandler, findNodeHandle, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable,
+  RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View,
+} from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { CalendarComposer } from '@/src/components/schedule/CalendarComposer';
+import { byDayTime, dayView, type DayMode } from '@/src/features/schedules/calendarDay';
+import { useCalendarEntry } from '@/src/features/schedules/useCalendarEntry';
 import { Calendar, LocaleConfig } from 'react-native-calendars';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
@@ -18,7 +26,7 @@ import { useClock } from '@/src/features/notifications/useNativeAssistant';
 import { uiRadii, uiSizes, uiSpacing, uiTypography } from '@/src/lib/designTokens';
 import { dayjs } from '@/src/lib/time';
 import { PushOfficeNative } from '@/modules/push-office-native';
-import { showError } from '@/src/components/ui/toast';
+import { showToast } from '@/src/components/ui/toast';
 
 LocaleConfig.locales.ko = {
   monthNames: Array.from({ length: 12 }, (_, i) => String(i + 1) + '월'),
@@ -28,6 +36,13 @@ LocaleConfig.locales.ko = {
   today: '오늘',
 };
 LocaleConfig.defaultLocale = 'ko';
+
+const DAY_MODE_KEY = '@calendar/dayMode';
+
+function focusSummary(view: View | null) {
+  const tag = findNodeHandle(view);
+  if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+}
 
 type DayMark = {
   accessibilityLabel?: string;
@@ -50,11 +65,51 @@ export default function CalendarScreen() {
   const calendarScrollRef = useRef<ScrollView>(null);
   const agendaTop = useRef(0);
   const panelsTop = useRef(0);
-  const scrollToSelectedAgenda = () => {
+  const popupScroll = useRef<ScrollView>(null);
+  const popupHeading = useRef<View>(null);
+  const selectedHeading = useRef<View>(null);
+  const offset = useRef(0);
+  const listStart = useRef(0);
+  const [preference, setPreference] = useState<DayMode>('popup');
+  const [opened, setOpened] = useState(false);
+  const [monthRevision, resetMonth] = useState(0);
+  const preferenceTouched = useRef(false);
+  const focused = useIsFocused();
+  const view = dayView(preference, opened);
+  const popup = view === 'popup';
+  useEffect(() => {
+    let mounted = true;
+    void AsyncStorage.getItem(DAY_MODE_KEY).then(value => {
+      if (mounted && !preferenceTouched.current && value === 'list') setPreference('list');
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
+  const scrollToSelectedAgenda = useCallback(() => {
+    if (preference === 'popup') {
+      setOpened(true);
+      return;
+    }
     calendarScrollRef.current?.scrollTo({
       y: Math.max(0, panelsTop.current + agendaTop.current - uiSpacing.sm),
       animated: false,
     });
+  }, [preference]);
+  const toggleView = () => {
+    Keyboard.dismiss();
+    const next = preference === 'list' ? 'popup' : 'list';
+    preferenceTouched.current = true;
+    setPreference(next);
+    setOpened(next === 'popup');
+    void AsyncStorage.setItem(DAY_MODE_KEY, next).catch(() => showToast('보기 설정을 저장하지 못했어요.'));
+    if (next === 'list') {
+      const saved = offset.current;
+      requestAnimationFrame(() => {
+        const top = panelsTop.current + agendaTop.current;
+        calendarScrollRef.current?.scrollTo({ y: Math.max(0, top + (saved ? listStart.current + saved : -uiSpacing.sm)), animated: false });
+        focusSummary(selectedHeading.current);
+      });
+    }
   };
   const monthSchedules = useMonthSchedules(month.year, month.month, mode === 'month');
   const weekSchedules = useWeekSchedules(selected, mode === 'week');
@@ -97,25 +152,55 @@ export default function CalendarScreen() {
   }, []));
   const weekDays = useMemo(() => weekDateKeys(selected), [selected]);
   const weekRows = weekDayRows(weekDays, weekRowWidth, uiSizes.touchMinHeight, uiSpacing.xxs);
-  const selectDay = (date: string) => {
-    setSelected(date);
-    setMonth({ year: Number(date.slice(0,4)), month: Number(date.slice(5,7)) });
-  };
+  const selectDay = useCallback((target: string) => {
+    setSelected(target);
+    setMonth({ year: Number(target.slice(0,4)), month: Number(target.slice(5,7)) });
+    offset.current = 0;
+    popupScroll.current?.scrollTo({ y: 0, animated: false });
+  }, []);
+  const entry = useCalendarEntry(selected, target => {
+    selectDay(target);
+    if (view === 'list') requestAnimationFrame(scrollToSelectedAgenda);
+  });
+  const { changeDay, discard, dirty, busy } = entry;
+  const chooseDay = useCallback((target: string, reveal = true) => {
+    changeDay(target, () => {
+      selectDay(target);
+      if (!reveal) return;
+      if (preference === 'popup') setOpened(true);
+      else if (mode === 'month' && !layout.twoPane) requestAnimationFrame(scrollToSelectedAgenda);
+    }, () => resetMonth(key => key + 1));
+  }, [changeDay, selectDay, preference, mode, layout.twoPane, scrollToSelectedAgenda]);
+  const dismiss = useCallback(() => {
+    if (Keyboard.isVisible()) return Keyboard.dismiss();
+    discard(() => {
+      setOpened(false);
+      requestAnimationFrame(() => focusSummary(selectedHeading.current));
+    });
+  }, [discard]);
+  useFocusEffect(useCallback(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!dirty && !busy && !popup) return false;
+      dismiss();
+      return true;
+    });
+    return () => back.remove();
+  }, [dismiss, dirty, busy, popup]));
   useEffect(() => {
     if (date && /^\d{4}-\d\d-\d\d$/.test(date) && dayjs(date).format('YYYY-MM-DD') === date) {
-      selectDay(date);
       calendarScrollRef.current?.scrollTo({y: 0, animated: false});
+      chooseDay(date);
       router.setParams({ date: undefined });
     }
-  }, [date]);
+  }, [date, chooseDay]);
   const goToday = () => {
-    selectDay(dayjs(now).format('YYYY-MM-DD'));
+    chooseDay(dayjs(now).format('YYYY-MM-DD'), false);
     calendarScrollRef.current?.scrollTo({y: 0, animated: false});
   };
   const monthStart = dayjs(new Date(month.year, month.month - 1, 1)).format('YYYY-MM-DD');
   const moveMonth = (step: number) => {
     const next = dayjs(monthStart).add(step, 'month');
-    selectDay(retainSelectedDayInMonth(selected, next.year(), next.month() + 1));
+    chooseDay(retainSelectedDayInMonth(selected, next.year(), next.month() + 1), false);
   };
   const period = mode === 'month'
     ? dayjs(monthStart).format('YYYY년 M월')
@@ -194,32 +279,24 @@ export default function CalendarScreen() {
     return result;
   }, [dates, selected, colors.primary, google.linkedIds, colors.onPrimary, googleColor, schedules.isError, schedules.isLoading]);
 
-  const items = (dates.get(selected) ?? []).slice().sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis());
+  const items = (dates.get(selected) ?? []).slice().sort(byDayTime);
   const selectedLabel = dayjs(selected).format('M월 D일 dddd');
   const summary = schedules.isError
     ? '조회 오류'
     : schedules.isLoading ? '확인 중' : String(items.length) + '건';
 
-  return (
-    <ScrollView
-      ref={calendarScrollRef}
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={[s.content,{maxWidth:layout.contentMaxWidth}]}
-      refreshControl={<RefreshControl refreshing={schedules.isRefetching} onRefresh={() => { void schedules.refetch(); google.refresh(); }} />}
-    >
-      {google.message ? <Text style={{color:colors.textSecondary}}>{google.message}</Text> : null}
-      <View style={[styles.calendarPanels, layout.twoPane && styles.calendarPanelsWide]}
-        onLayout={event => { panelsTop.current = event.nativeEvent.layout.y; }}>
+  const today = dayjs(now).format('YYYY-MM-DD');
+  const grid = (
       <View style={[styles.calendarSurface, layout.twoPane && styles.calendarPane, { backgroundColor: colors.surface, borderColor: colors.surfaceBorder }]}>
         <View style={styles.toolbar}>
           <View style={styles.periodRow}>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={mode === 'month' ? '이전 달' : '이전 주'}
-              onPress={() => mode === 'month' ? moveMonth(-1) : selectDay(shiftCivilDate(selected,-7))} style={styles.navButton}>
+              onPress={() => mode === 'month' ? moveMonth(-1) : chooseDay(shiftCivilDate(selected,-7), false)} style={styles.navButton}>
               <Ionicons name="chevron-back" size={20} color={colors.textSecondary} />
             </TouchableOpacity>
             <Text accessibilityRole="header" style={[styles.periodLabel, {color: colors.text}]}>{period}</Text>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={mode === 'month' ? '다음 달' : '다음 주'}
-              onPress={() => mode === 'month' ? moveMonth(1) : selectDay(shiftCivilDate(selected,7))} style={styles.navButton}>
+              onPress={() => mode === 'month' ? moveMonth(1) : chooseDay(shiftCivilDate(selected,7), false)} style={styles.navButton}>
               <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -241,15 +318,13 @@ export default function CalendarScreen() {
           </View>
         </View>
         {mode === 'month' ? <Calendar
-          key={[isDark, monthStart, daySize, gridScale].join('-')}
+          key={[isDark, monthStart, monthRevision, daySize, gridScale].join('-')}
           current={monthStart}
           enableSwipeMonths
           markingType="multi-dot"
-          onMonthChange={date => {
-            setMonth({ year: date.year, month: date.month });
-            setSelected(previous => retainSelectedDayInMonth(previous, date.year, date.month));
-          }}
-          onDayPress={date => setSelected(date.dateString)}
+          disableMonthChange
+          onMonthChange={date => chooseDay(retainSelectedDayInMonth(selected, date.year, date.month), false)}
+          onDayPress={date => chooseDay(date.dateString)}
           markedDates={marks}
           monthFormat="yyyy년 M월"
           theme={calendarTheme}
@@ -262,11 +337,12 @@ export default function CalendarScreen() {
                     const count = dates.get(date)?.length ?? 0;
                     return <TouchableOpacity key={date} accessibilityRole="button" accessibilityState={{ selected: date===selected }}
                       accessibilityLabel={dayjs(date).format('M월 D일 dddd')+', 일정 '+count+'건'}
-                      onPress={() => selectDay(date)}
-                      style={[styles.weekDay,{backgroundColor:date===selected?colors.primary:colors.surface}]}>
-                      <Text style={[s.caption,{color:date===selected?colors.onPrimary:colors.textSecondary}]}>{dayjs(date).format('dd')}</Text>
-                      <Text style={[s.body,{color:date===selected?colors.onPrimary:colors.text,fontWeight:'700'}]}>{dayjs(date).date()}</Text>
-                      <Text style={[s.caption,{color:date===selected?colors.onPrimary:colors.textSecondary}]}>{schedules.isLoading || schedules.isError ? '–' : count+'건'}</Text>
+                      onPress={() => chooseDay(date)}
+                      style={[styles.weekDay, {backgroundColor:date===today?colors.primary:colors.surface,
+                        borderWidth: 1, borderColor:date===selected?colors.text:'transparent'}]}>
+                      <Text style={[s.caption,{color:date===today?colors.onPrimary:colors.textSecondary}]}>{dayjs(date).format('dd')}</Text>
+                      <Text style={[s.body,{color:date===today?colors.onPrimary:colors.text,fontWeight:'700'}]}>{dayjs(date).date()}</Text>
+                      <Text style={[s.caption,{color:date===today?colors.onPrimary:colors.textSecondary}]}>{schedules.isLoading || schedules.isError ? '–' : count+'건'}</Text>
                     </TouchableOpacity>;
                   })}
                 </View>
@@ -288,30 +364,43 @@ export default function CalendarScreen() {
           </View>
         )}
       </View>
-      <View
-        style={[styles.agendaSection, layout.twoPane && styles.calendarPane]}
-        onLayout={event => { agendaTop.current = event.nativeEvent.layout.y; }}
-      >
+  );
+  const viewSwitch = (
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={preference === 'popup' ? '목록으로 보기' : '팝업으로 보기'}
+      disabled={busy} onPress={toggleView} style={styles.navButton}>
+      <Ionicons name={preference === 'popup' ? 'list-outline' : 'albums-outline'} size={20} color={colors.text} />
+      <Text style={[s.caption, { color: colors.text }]}>{preference === 'popup' ? '목록' : '팝업'}</Text>
+    </TouchableOpacity>
+  );
+  const selection = (
         <View style={styles.selectionPanel}>
-          <View style={styles.selectionSummary} accessible accessibilityRole="summary"
+          <View ref={selectedHeading} style={styles.selectionSummary} accessible accessibilityRole="summary"
             accessibilityLabel={selectedLabel + ', 일정 ' + summary}>
             <Text style={[styles.selectionTitle, {color: colors.text}]}>{selectedLabel}</Text>
             <Text style={[styles.countText, {color: colors.textSecondary}]}>일정 {summary}</Text>
           </View>
           <TouchableOpacity accessibilityRole="button"
             accessibilityLabel={`선택 날짜 일정 목록으로 이동: ${selectedLabel}`}
-            accessibilityHint="현재 선택한 날짜의 일정 목록이 보이도록 스크롤합니다."
+            accessibilityHint={preference === 'popup' ? '선택한 날짜의 팝업을 엽니다.' : '선택한 날짜의 목록을 표시합니다.'}
             onPress={scrollToSelectedAgenda} style={styles.navButton}>
             <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
           </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="일정 추가"
-            accessibilityHint={selectedLabel + '에 일정을 추가합니다.'}
-            style={[styles.addButton, {backgroundColor: colors.primary}]}
-            onPress={() => PushOfficeNative.openQuickEntryForDate(selected).catch(e => showError(e, '입력 창을 열 수 없습니다.'))}>
-            <Ionicons name="add" size={19} color={colors.onPrimary} />
-            <Text style={[styles.addText, {color: colors.onPrimary}]}>일정 추가</Text>
-          </TouchableOpacity>
+          {viewSwitch}
         </View>
+  );
+  const composer = (
+    <CalendarComposer entry={entry} addButton={
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="일정 추가"
+        accessibilityHint={selectedLabel + '에 일정을 상세 입력합니다.'}
+        style={[styles.addButton, {backgroundColor: colors.primary}]}
+        onPress={() => PushOfficeNative.openQuickEntryForDate(selected).catch(() => showToast('입력 창을 열 수 없습니다.'))}>
+        <Ionicons name="add" size={23} color={colors.onPrimary} />
+      </TouchableOpacity>
+    } />
+  );
+  const agenda = (
+    <View style={styles.agendaSection}>
+      {google.message ? <Text style={{color:colors.textSecondary}}>{google.message}</Text> : null}
         {schedules.isLoading ? (
           <Text style={[s.body, { color: colors.textSecondary }]}>일정 목록을 불러오는 중입니다.</Text>
         ) : schedules.isError ? (
@@ -336,13 +425,95 @@ export default function CalendarScreen() {
         ) : (
           <EmptyState message="선택한 날짜에 일정이 없습니다." />
         )}
-      </View>
-      </View>
-    </ScrollView>
+    </View>
+  );
+  const refresh = (
+    <RefreshControl refreshing={schedules.isRefetching} onRefresh={() => { void schedules.refetch(); google.refresh(); }} />
+  );
+  return (
+    <KeyboardAvoidingView style={[styles.screen, { backgroundColor: colors.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView
+        ref={calendarScrollRef}
+        contentContainerStyle={[s.content,{maxWidth:layout.contentMaxWidth}]}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={refresh}
+        scrollEventThrottle={32}
+        onScroll={event => {
+          if (view === 'list') offset.current = Math.max(0, event.nativeEvent.contentOffset.y
+            - panelsTop.current - agendaTop.current - listStart.current);
+        }}>
+        <View style={[styles.calendarPanels, layout.twoPane && styles.calendarPanelsWide]}
+          onLayout={event => { panelsTop.current = event.nativeEvent.layout.y; }}>
+          {grid}
+          <View style={[styles.agendaSection, layout.twoPane && styles.calendarPane]}
+            onLayout={event => { agendaTop.current = event.nativeEvent.layout.y; }}>
+            {selection}
+            {view === 'list' && (
+              <View onLayout={event => { listStart.current = event.nativeEvent.layout.y; }}>{agenda}</View>
+            )}
+            {view === 'closed' && google.message ? <Text style={{color:colors.textSecondary}}>{google.message}</Text> : null}
+          </View>
+        </View>
+      </ScrollView>
+      {!popup && (
+        <View style={[styles.footer, { maxWidth: layout.contentMaxWidth }]}>
+          <View style={layout.twoPane && styles.rightFooter}>{composer}</View>
+        </View>
+      )}
+      <Modal visible={popup && focused} transparent onRequestClose={dismiss}
+        onShow={() => {
+          popupScroll.current?.scrollTo({ y: offset.current, animated: false });
+          focusSummary(popupHeading.current);
+        }}>
+        <KeyboardAvoidingView style={[styles.overlay, layout.narrow && { padding: uiSpacing.xxs }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={dismiss} />
+          <View accessibilityViewIsModal style={[styles.dialog, { backgroundColor: colors.surface }]}>
+            <View style={styles.selectionPanel}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="이전 날짜" style={styles.navButton}
+                disabled={busy} onPress={() => chooseDay(shiftCivilDate(selected, -1))}>
+                <Ionicons name="chevron-back" size={21} color={colors.text} />
+              </TouchableOpacity>
+              <View ref={popupHeading} accessible accessibilityRole="header" accessibilityLiveRegion="polite"
+                accessibilityLabel={selectedLabel + ', 일정 ' + summary} style={styles.dialogTitle}>
+                <Text style={[styles.selectionTitle, {color: colors.text}]}>{selectedLabel}</Text>
+                <Text style={[styles.countText, {color: colors.textSecondary}]}>일정 {summary}</Text>
+              </View>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="다음 날짜" style={styles.navButton}
+                disabled={busy} onPress={() => chooseDay(shiftCivilDate(selected, 1))}>
+                <Ionicons name="chevron-forward" size={21} color={colors.text} />
+              </TouchableOpacity>
+              {viewSwitch}
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="하루 일정 닫기" style={styles.navButton}
+                disabled={busy} onPress={dismiss}>
+                <Ionicons name="close" size={22} color={colors.text} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView ref={popupScroll} style={styles.screen} contentContainerStyle={styles.dayList}
+              keyboardShouldPersistTaps="handled" refreshControl={refresh} scrollEventThrottle={32}
+              onScroll={event => { offset.current = Math.max(0, event.nativeEvent.contentOffset.y); }}>
+              {agenda}
+            </ScrollView>
+            {composer}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  footer: { width: '100%', alignSelf: 'center' },
+  rightFooter: { width: '50%', alignSelf: 'flex-end' },
+  overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: uiSpacing.sm, backgroundColor: 'rgba(0,0,0,0.42)' },
+  dialog: {
+    height: '88%', maxHeight: 660, width: '100%', maxWidth: 560,
+    borderRadius: uiRadii.dialog, overflow: 'hidden', paddingVertical: uiSpacing.xxs,
+  },
+  dialogTitle: { flex: 1, minWidth: 0, alignItems: 'center' },
+  dayList: { padding: uiSpacing.xs },
   calendarPanels: { gap:uiSpacing.xs },
   calendarPanelsWide: { flexDirection:'row', alignItems:'flex-start' },
   calendarPane: { flex:1,minWidth:0 },
@@ -379,9 +550,8 @@ const styles = StyleSheet.create({
   selectionTitle: { ...uiTypography.body, fontWeight: '700', flexShrink: 1 },
   countText: { ...uiTypography.caption, fontSize: 13, fontVariant: ['tabular-nums'] },
   addButton: {
-    minHeight: uiSizes.touchMinHeight, paddingHorizontal: uiSpacing.sm, paddingVertical: uiSpacing.xxs,
+    minWidth: uiSizes.touchMinHeight, minHeight: uiSizes.touchMinHeight,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: uiSpacing.xxs, borderRadius: uiRadii.button,
   },
-  addText: { ...uiTypography.button, fontSize: 14 },
   agendaSection: { gap: uiSpacing.xs },
 });

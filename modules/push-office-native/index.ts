@@ -65,6 +65,22 @@ export interface NotificationSuggestionStatus {
   accessGranted: boolean;
   pendingCount: number;
 }
+export type CalendarEntryInput = {
+  date: string;
+  text: string;
+  time?: string;
+  allDay?: boolean;
+  pickedDate?: string;
+  requestId: string;
+};
+export type CalendarEntryResult = {
+  status: 'ready' | 'needsTime' | 'detail' | 'invalid' | 'overlap' | 'saved' | 'cancelled';
+  title?: string;
+  date?: string;
+  time?: string;
+  endTime?: string;
+  message?: string;
+};
 export type PushOfficeNativeEvents = {
   schedulesChanged: () => void;
   notificationSuggestionsChanged: () => void;
@@ -73,6 +89,9 @@ export declare class PushOfficeNativeModule extends NativeModule<PushOfficeNativ
   openQuickEntry(): Promise<void>;
   /** Calendar-only civil date (YYYY-MM-DD); original tile/widget/voice entries are unaffected. */
   openQuickEntryForDate(date: string): Promise<void>;
+  previewCalendarEntry(input: CalendarEntryInput): Promise<CalendarEntryResult>;
+  saveCalendarEntry(input: CalendarEntryInput, allowOverlap: boolean, expectedDate: string): Promise<CalendarEntryResult>;
+  openCalendarEntry(input: CalendarEntryInput): Promise<CalendarEntryResult>;
   /** Android SAF: user chooses the location. A cancelled picker returns false. */
   createLocalBackupDocument(text: string): Promise<boolean>;
   encryptLocalBackup(text: string, password: string): Promise<string>;
@@ -127,6 +146,9 @@ const unavailable = async (): Promise<never> => {
 export const PushOfficeNative: PushOfficeNativeModule = native ?? ({
   openQuickEntry: unavailable,
   openQuickEntryForDate: unavailable,
+  previewCalendarEntry: unavailable,
+  saveCalendarEntry: unavailable,
+  openCalendarEntry: unavailable,
   createLocalBackupDocument: unavailable,
   encryptLocalBackup: unavailable,
   decryptLocalBackup: unavailable,

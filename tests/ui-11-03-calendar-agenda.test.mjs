@@ -28,7 +28,7 @@ test('UI-11-03 preserves genuine date selection, count, multi-dot and schedule n
     "useMonthSchedules(month.year, month.month, mode === 'month')",
     "useWeekSchedules(selected, mode === 'week')",
     "const schedules = mode === 'month' ? monthSchedules : weekSchedules;",
-    'onDayPress={date => setSelected(date.dateString)}',
+    'onDayPress={date => chooseDay(date.dateString)}',
     'markingType="multi-dot"',
     'selectedDotColor: key ===',
     'Array.from(kinds',
@@ -38,7 +38,7 @@ test('UI-11-03 preserves genuine date selection, count, multi-dot and schedule n
     'schedules.isError',
     'PushOfficeNative.openQuickEntryForDate(selected)',
   ]) assert.ok(source.includes(value), value);
-  assert.match(source, /\.sort\(\(a, b\) => a\.startAt\.toMillis\(\) - b\.startAt\.toMillis\(\)\)/);
+  assert.match(source, /\.sort\(byDayTime\)/);
   assert.match(row, /endAt\.getTime\(\) > startAt\.getTime\(\)/);
   assert.match(row, /REPEAT_LABEL/);
   assert.match(row, /notificationEnabled/);

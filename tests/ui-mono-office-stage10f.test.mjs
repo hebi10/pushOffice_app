@@ -18,7 +18,7 @@ test('10-F retains all schedule actions and inbox consent', () => {
   for (const [file, required] of [
     [home, ['ReviewSheet', 'PlayUpdateDialog', 'PushOfficeNative.openQuickEntry()', '<InboxControls']],
     [read('src/features/inbox/InboxUI.tsx'), ['일정 후보', '메모 후보']],
-    [calendar, ['markingType="multi-dot"', 'onDayPress={date => setSelected(date.dateString)}', 'styles.agendaSection', 'accessibilityLabel="일정 추가"', 'schedules.isError']],
+    [calendar, ['markingType="multi-dot"', 'onDayPress={date => chooseDay(date.dateString)}', 'styles.agendaSection', 'accessibilityLabel="일정 추가"', 'schedules.isError']],
     [settings, ['saveAssistantSettings(patch)', 'InboxSettings', 'PushOfficeNative.requestPinWidget(kind)']],
     [detail, ['await update.mutateAsync', 'remove.mutateAsync(id)', "visible={pendingDialog === 'delete'}", "visible={pendingDialog === 'repeat'}", 'PushOfficeNative.snoozeSchedule(id, 10)']],
   ]) for (const symbol of required) assert.ok(file.includes(symbol), symbol);

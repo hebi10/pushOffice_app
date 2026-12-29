@@ -25,7 +25,8 @@ test('Inbox does not invent agenda items', () => {
 
 test('Calendar preserves chronological local and Google rows', () => {
   const code = readFileSync(new URL('../app/(tabs)/calendar.tsx', import.meta.url), 'utf8');
-  assert.ok(code.includes("startAt.toMillis() - b.startAt.toMillis()"), "startAt.toMillis() - b.startAt.toMillis()");
+  assert.ok(code.includes(".sort(byDayTime)"));
+  assert.ok(read('src/features/schedules/calendarDay.ts').includes("a.startAt.toMillis() - b.startAt.toMillis()"));
   assert.ok(code.includes("GoogleEventRow"), "GoogleEventRow");
   assert.ok(code.includes("ScheduleItem"), "ScheduleItem");
 });

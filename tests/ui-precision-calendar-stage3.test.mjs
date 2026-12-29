@@ -27,7 +27,7 @@ test('precision stage 3 reduces calendar week gaps while preserving month/date n
   assert.match(calendar, /theme=\{calendarTheme\}/);
   assert.match(calendar, /enableSwipeMonths/);
   assert.match(calendar, /onMonthChange=\{date =>/);
-  assert.match(calendar, /onDayPress=\{date => setSelected\(date\.dateString\)\}/);
+  assert.match(calendar, /onDayPress=\{date => chooseDay\(date\.dateString\)\}/);
   assert.match(calendar, /monthFormat="yyyy년 M월"/);
 });
 
@@ -52,7 +52,7 @@ test('precision stage 3 flattens only the agenda wrapper and keeps agenda cards 
   assert.match(calendar, /GoogleEventRow/);
   assert.match(read('src/features/google/index.tsx'), /Google 캘린더 · 읽기 전용/);
   assert.match(calendar, /items\.map\(item =>/);
-  assert.match(calendar, /\.sort\(\(a, b\) => a\.startAt\.toMillis\(\) - b\.startAt\.toMillis\(\)\)/);
+  assert.match(calendar, /\.sort\(byDayTime\)/);
   assert.match(item, /calendarContainer: \{ minHeight: 68, gap: uiSpacing\.xs, paddingVertical: uiSpacing\.sm \}/);
   assert.match(calendar, /variant="calendar"/);
   assert.match(item, /numberOfLines=\{layout\.narrow \? undefined : calendar \? 3 : 2\}/);

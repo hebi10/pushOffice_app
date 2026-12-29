@@ -19,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class PushOfficeNativeModule : Module() {
   private val context get() = appContext.reactContext ?: error("앱 컨텍스트가 준비되지 않았습니다.")
@@ -27,6 +29,52 @@ class PushOfficeNativeModule : Module() {
   private val backupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var backupPromise: Promise? = null
   private var pendingExport: String? = null
+  private val calendarRequestCode = 59307
+  private var calendarPromise: Promise? = null
+
+  private fun calendarNow(): ZonedDateTime = ZonedDateTime.now(
+    ScheduleZone.fallback(ReminderSettings.load(context).timezone, ZoneId.systemDefault()))
+
+  // This runs only after the SQLite commit. Missing permissions cannot undo the save.
+  private fun calendarNotice(saved: ScheduleSaveResult): String? = runCatching {
+    val readiness = NotificationReadiness.afterSave(ScheduleReminders.enabled(saved.record),
+      ReminderSettings.load(context).pushEnabled, ReminderNotifications.allowed(context), mayRequest = false)
+    when {
+      !saved.sync.alarmsReady -> "일정은 저장했어요. 설정에서 알림을 다시 예약해 주세요."
+      !saved.sync.widgetsReady -> "일정은 저장했어요. 위젯 갱신을 확인해 주세요."
+      !saved.record.notificationEnabled -> "오늘 종일 일정으로 저장했어요. 시작 시각이 지나 알림은 없어요."
+      readiness == NotificationReadiness.Action.APP_DISABLED -> "일정은 저장했어요. 전체 일정 알림이 꺼져 있어요."
+      readiness == NotificationReadiness.Action.SETTINGS -> "일정은 저장했어요. 기기 설정에서 일정 알림을 켜 주세요."
+      else -> null
+    }
+  }.getOrElse { "일정은 저장했어요. 알림 설정을 확인해 주세요." }
+
+  private fun launchCalendarEntry(value: Map<String, Any?>, promise: Promise) {
+    val activity = appContext.currentActivity
+    if (activity == null) {
+      promise.reject("NO_ACTIVITY", "캘린더에서 상세 입력을 열어 주세요.", null)
+      return
+    }
+    activity.runOnUiThread {
+      if (calendarPromise != null) {
+        promise.reject("CALENDAR_BUSY", "열려 있는 상세 입력을 먼저 완료해 주세요.", null)
+        return@runOnUiThread
+      }
+      try {
+        val now = calendarNow()
+        val draft = CalendarEntry.fromMap(value, now).draft
+        val editor = EntryState(draft, now.zone.id).apply { input = draft.source }
+        val intent = Intent(activity, QuickEntryActivity::class.java)
+          .putExtra(CalendarQuickEntryDate.EXTRA_DATE, value["date"] as String)
+          .putExtra(CalendarEntry.EXTRA_DRAFT, editor)
+        calendarPromise = promise
+        activity.startActivityForResult(intent, calendarRequestCode)
+      } catch (_: Exception) {
+        calendarPromise = null
+        promise.reject("OPEN_CALENDAR_ENTRY", "상세 입력을 열지 못했어요. 날짜와 시간을 확인해 주세요.", null)
+      }
+    }
+  }
 
   private fun reminderCapabilities(): Map<String, Any> {
     val exact = ReminderScheduler(context).exactAlarmAllowed()
@@ -78,9 +126,19 @@ class PushOfficeNativeModule : Module() {
       backupPromise?.reject("BACKUP_INTERRUPTED", "백업 파일 작업이 중단되었습니다.", null)
       backupPromise = null
       pendingExport = null
+      calendarPromise?.resolve(mapOf("status" to "cancelled"))
+      calendarPromise = null
       backupScope.cancel()
     }
     OnActivityResult { activity, payload ->
+      if (payload.requestCode == calendarRequestCode) {
+        val operation = calendarPromise
+        calendarPromise = null
+        val date = payload.data?.getStringExtra(CalendarQuickEntryDate.EXTRA_DATE)
+        if (payload.resultCode == Activity.RESULT_OK && date != null)
+          operation?.resolve(mapOf("status" to "saved", "date" to date))
+        else operation?.resolve(mapOf("status" to "cancelled"))
+      }
       if (payload.requestCode == 59301 || payload.requestCode == 59302) {
         val operation = backupPromise
         val content = pendingExport
@@ -151,6 +209,31 @@ class PushOfficeNativeModule : Module() {
           promise.reject("OPEN_ENTRY_DATE", "선택한 날짜를 확인하고 다시 시도해 주세요.", null)
         }
       }
+    }
+    AsyncFunction("previewCalendarEntry") Coroutine { value: Map<String, Any?> ->
+      withContext(Dispatchers.Default) {
+        try { CalendarEntry.fromMap(value, calendarNow()).preview() }
+        catch (_: IllegalArgumentException) {
+          mapOf("status" to "invalid", "message" to "입력한 날짜와 시간을 확인해 주세요.")
+        }
+      }
+    }
+    AsyncFunction("saveCalendarEntry") Coroutine { value: Map<String, Any?>, allowOverlap: Boolean, expectedDate: String ->
+      withContext(Dispatchers.IO) {
+        try {
+          ScheduleSerial.withLock {
+            val existing = ScheduleStore(context).use { it.all() }
+            CalendarEntry.fromMap(value, calendarNow()).save(expectedDate, allowOverlap, existing) { row ->
+              calendarNotice(ScheduleRuntime.save(context, row))
+            }
+          }
+        } catch (_: IllegalArgumentException) {
+          mapOf("status" to "invalid", "message" to "일정 제목과 날짜, 시간을 다시 확인해 주세요.")
+        }
+      }
+    }
+    AsyncFunction("openCalendarEntry") { value: Map<String, Any?>, promise: Promise ->
+      launchCalendarEntry(value, promise)
     }
     AsyncFunction("openVoiceQuickEntry") { promise: Promise ->
       val activity=appContext.currentActivity

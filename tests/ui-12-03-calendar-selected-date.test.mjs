@@ -20,8 +20,8 @@ test('UI-12-03 retains the selected day and clamps safely on 5/6-week short mont
 });
 
 test('UI-12-03 connects the selected-day summary to the calendar without another card', () => {
-  assert.ok(calendar.includes('setSelected(previous => retainSelectedDayInMonth(previous, date.year, date.month))'));
-  assert.ok(calendar.includes('onDayPress={date => setSelected(date.dateString)}'));
+  assert.ok(calendar.includes('chooseDay(retainSelectedDayInMonth(selected, date.year, date.month), false)'));
+  assert.ok(calendar.includes('onDayPress={date => chooseDay(date.dateString)}'));
   assert.ok(calendar.includes('style={styles.selectionPanel}'));
   assert.ok(calendar.includes('style={styles.selectionSummary}'));
   assert.ok(calendar.indexOf('styles.selectionPanel') > calendar.indexOf('<Calendar'));
@@ -59,7 +59,7 @@ test('UI-12-03 keeps all genuine schedule states, month query and native entry w
     'colors.danger',
     "dayTextAtIndex0: { color: colors.danger }",
     'dayTextAtIndex6: { color: colors.brandAccent }',
-    '.sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis())',
+    '.sort(byDayTime)',
     'accessibilityLabel="일정 추가"',
     'PushOfficeNative.openQuickEntryForDate(selected)',
     'styles.agendaSection',
