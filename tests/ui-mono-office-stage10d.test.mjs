@@ -18,7 +18,7 @@ test('10-D selected calendar summary is informative, not a fake action', () => {
   assert.match(calendar, /accessibilityRole="summary"/);
   assert.doesNotMatch(calendar, /style=\{\[styles\.selectionSummary/);
   assert.ok(calendar.includes('일정 {summary}'));
-  for (const value of ['onDayPress={date => setSelected(date.dateString)}','markingType="multi-dot"', 'variant="calendar"', 'schedules.isLoading', 'schedules.isError']) {
+  for (const value of ['onDayPress={date => chooseDay(date.dateString)}','markingType="multi-dot"', 'variant="calendar"', 'schedules.isLoading', 'schedules.isError']) {
     assert.ok(calendar.includes(value), value);
   }
 });

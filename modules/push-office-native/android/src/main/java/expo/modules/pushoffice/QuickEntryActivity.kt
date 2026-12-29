@@ -35,6 +35,12 @@ class QuickEntryActivity : Activity() {
   private var original: ScheduleRecord? = null
   private var saving = false
   private var committed = false
+  private var savedCalendarDate: String? = null
+
+  private fun calendarResult(date: String) {
+    savedCalendarDate = date
+    setResult(RESULT_OK, Intent().putExtra(CalendarQuickEntryDate.EXTRA_DATE, date))
+  }
   private lateinit var transcript: EditText
   private lateinit var status: TextView
   private var recognizer: SpeechRecognizer?=null
@@ -68,6 +74,7 @@ class QuickEntryActivity : Activity() {
     setTheme(if (isDark) R.style.PushOfficeEntryDark else R.style.PushOfficeEntryLight)
     super.onCreate(state)
     InboxWidgetLaunchActivity.editing(this)
+    state?.getString("savedCalendarDate")?.let(::calendarResult)
     if (state?.getBoolean("committed") == true) { finish(); return }
     WindowCompat.setDecorFitsSystemWindows(window, false)
     WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -98,6 +105,11 @@ class QuickEntryActivity : Activity() {
         original = latest
       }
       display(restored, false)
+      return
+    }
+    val calendarEntry = intent.getSerializableExtra(CalendarEntry.EXTRA_DRAFT) as? EntryState
+    if (calendarEntry != null) {
+      display(calendarEntry, calendarEntry.input.isBlank())
       return
     }
     when(intent.getStringExtra("entryMode")) {
@@ -131,6 +143,7 @@ class QuickEntryActivity : Activity() {
   }
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
+    savedCalendarDate?.let { outState.putString("savedCalendarDate", it) }
     if (committed) outState.putBoolean("committed", true)
     else if (!chooserVisible && ::form.isInitialized) {
       form.syncCategory()
@@ -423,6 +436,7 @@ class QuickEntryActivity : Activity() {
             saved.sync to dismissed
           }
           committed = true
+          if (intent.hasExtra(CalendarEntry.EXTRA_DRAFT)) calendarResult(model.date.toString())
           val message = when {
             !result.first.alarmsReady -> "일정은 저장했습니다. 알림 예약을 확인하지 못했습니다. 설정에서 다시 예약해 주세요."
             !result.first.widgetsReady -> "일정은 저장했습니다. 위젯 갱신을 다시 확인해 주세요."
