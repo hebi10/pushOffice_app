@@ -9,7 +9,7 @@ export function AppBrandHeader() {
   const { colors } = useTheme();
 
   return (
-    <View style={styles.brand} accessible accessibilityRole="header" accessibilityLabel="Push Office">
+    <View style={styles.brand} accessible accessibilityRole="header" accessibilityLabel="알림로그">
       <Image
         source={require('@/assets/images/push-office-mark.png')}
         style={[styles.logo, { tintColor: colors.primary }]}
@@ -17,7 +17,7 @@ export function AppBrandHeader() {
         accessible={false}
       />
       <Text style={[styles.brandText, { color: colors.text }]} numberOfLines={1}>
-        Push Office
+        알림로그
       </Text>
     </View>
   );

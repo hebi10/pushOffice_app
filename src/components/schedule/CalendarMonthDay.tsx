@@ -30,8 +30,8 @@ export function CalendarMonthDay({ date, marking, onPress }: DayProps) {
   const ink = today ? colors.onPrimary : !cell ? colors.textTertiary : weekend;
   const more = cell?.overflow ?? 0;
   const countLabel = more ? '+' + more : count ? count + '건' : '';
-  const label = [current.format('YYYY년 M월 D일 dddd'), today && '오늘', mark?.accessibilityLabel,
-    more > 0 && ('외 ' + more + '건 더 보기')].filter(Boolean).join(', ');
+  const label = [current.format('YYYY년 M월 D일 dddd'), today && '오늘', mark?.accessibilityLabel]
+    .filter(Boolean).join(', ');
 
   return (
     <TouchableOpacity ref={mark?.focusRef} accessible accessibilityRole="button" accessibilityState={{ selected: !!selected }}

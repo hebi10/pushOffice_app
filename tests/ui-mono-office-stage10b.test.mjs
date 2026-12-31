@@ -9,7 +9,7 @@ test('The shared mark is accessible in both themes', () => {
   const code = readFileSync(new URL('../src/components/ui/AppBrandHeader.tsx', import.meta.url), 'utf8');
   assert.ok(code.includes("push-office-mark.png"), "push-office-mark.png");
   assert.ok(code.includes("tintColor: colors.primary"), "tintColor: colors.primary");
-  assert.ok(code.includes("accessibilityLabel=\"Push Office\""), "accessibilityLabel=\"Push Office\"");
+  assert.ok(code.includes("accessibilityLabel=\"알림로그\""), "accessibilityLabel=\"알림로그\"");
 });
 
 test('Home uses neutral selected actions and a keyboard-accessible filter', () => {

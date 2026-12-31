@@ -16,9 +16,9 @@ export default function SignInScreen() {
           source={require('@/assets/images/push-office-mark.png')}
           style={[styles.logo, { tintColor: colors.primary }]}
           resizeMode="contain"
-          accessibilityLabel="Push Office 앱 아이콘"
+          accessibilityLabel="알림로그 앱 아이콘"
         />
-        <Text style={[styles.title, { color: colors.text }]}>Push Office</Text>
+        <Text style={[styles.title, { color: colors.text }]}>알림로그</Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
           로그인 없이 내 기기에서 일정을 관리하세요.
         </Text>

@@ -90,7 +90,12 @@ test('precision stage 6 audits existing launcher, adaptive, splash and header im
   assert.ok(images.every(p => p.startsWith('./assets/images/push-office-')));
   for (const p of images) assert.ok(existsSync(new URL('../' + p, import.meta.url)), 'Missing asset ' + p);
   assert.match(read('src/components/ui/AppBrandHeader.tsx'), /assets\/images\/push-office-mark\.png/);
-  assert.match(read('src/components/ui/AppBrandHeader.tsx'), /Push Office/);
+  const brand = read('src/components/ui/AppBrandHeader.tsx');
+  assert.ok(brand.includes(`accessibilityLabel="${expo.name}"`));
+  assert.equal(brand.match(/<Text\b[^>]*>([^<]+)<\/Text>/)?.[1].trim(), expo.name);
+  assert.ok(read('app/(auth)/sign-in.tsx').includes(`accessibilityLabel="${expo.name} 앱 아이콘"`));
+  assert.ok(read('modules/push-office-native/android/src/main/java/expo/modules/pushoffice/ReminderReceiver.kt')
+    .includes(`.setContentTitle("${expo.name}").setContentText("일정 알림이 있습니다.")`));
 });
 
 test('precision stage 6 requires actual Android deep-link screenshots of preserved routes', () => {

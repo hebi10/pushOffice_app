@@ -6,7 +6,7 @@ import {
 import { useIsFocused } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CalendarMonthDay, type DayMark } from '@/src/components/schedule/CalendarMonthDay';
-import { lastOccupiedMillis, monthBands, type MonthSpan } from '@/src/features/schedules/calendarMonth';
+import { lastOccupiedMillis, monthBands, monthCountLabel, type MonthSpan } from '@/src/features/schedules/calendarMonth';
 import { CalendarComposer } from '@/src/components/schedule/CalendarComposer';
 import { byDayTime, dayView, type DayMode } from '@/src/features/schedules/calendarDay';
 import { useCalendarEntry } from '@/src/features/schedules/useCalendarEntry';
@@ -270,11 +270,12 @@ export default function CalendarScreen() {
     for (const [date, rows] of dates) {
       const kinds = new Set(rows.map(row =>
         isGoogleEvent(row) || google.linkedIds.has(row.id ?? '') ? 'google' : 'local'));
-      const status = schedules.isError ? '조회 오류' : schedules.isLoading ? '확인 중' : rows.length + '건';
       const loaded = !schedules.isLoading && !schedules.isError;
+      const cell = loaded ? cells.get(date) : undefined;
+      const status = schedules.isError ? '조회 오류' : schedules.isLoading ? '확인 중' : monthCountLabel(rows.length, cell);
       result[date] = {
         today: date === today,
-        cell: loaded ? cells.get(date) : undefined,
+        cell,
         googleColor,
         count: loaded ? rows.length : undefined,
         accessibilityLabel: (date === selected ? '선택됨, ' : '') + '일정 ' + status,
