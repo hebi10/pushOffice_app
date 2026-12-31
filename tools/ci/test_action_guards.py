@@ -30,9 +30,11 @@ class ActionTests(TestCase):
             write((REQUIRED - {missing}) | {"OtherTest#unrelated"})
             with self.assertRaisesRegex(ValueError, "LocalBackupRestoreTest"):
                 verify(Path(temp))
-            write(REQUIRED, "<skipped/>")
-            with self.assertRaisesRegex(ValueError, "skipped"):
-                verify(Path(temp))
+            for tag in ("failure", "error", "skipped"):
+                with self.subTest(tag=tag):
+                    write(REQUIRED, f"<{tag}/>")
+                    with self.assertRaisesRegex(ValueError, "Failed or skipped"):
+                        verify(Path(temp))
 
     def test_request_receipt_and_checks_are_bound_to_builder(self):
         sha = "a" * 40
