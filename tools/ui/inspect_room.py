@@ -47,7 +47,7 @@ def adb(*args, data=None):
 def verify_runner():
     for key, expected in (("GITHUB_ACTIONS", "true"), ("RUNNER_OS", "Linux"),
                           ("GITHUB_EVENT_NAME", "pull_request"),
-                          ("GITHUB_REPOSITORY", "hebi10/pushOffice_app"), ("GITHUB_HEAD_REF", "codex/po7-chat-qa")):
+                          ("GITHUB_REPOSITORY", "hebi10/pushOffice_app"), ("PO7_HEAD_REPO", "hebi10/pushOffice_app")):
         require(os.environ.get(key) == expected, "Restricted to hosted PO7 verification")
     require(os.getenv("RUNNER_ENVIRONMENT", os.getenv("PO7_RUNNER_ENVIRONMENT")) == "github-hosted",
             "Hosted runner required")

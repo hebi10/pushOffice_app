@@ -3,6 +3,12 @@ name: Push Office Play release
 on:
   workflow_dispatch:
     inputs:
+      expected_main_sha:
+        description: 'Approved main SHA (required for build)'
+        type: string
+      request_run_id:
+        description: 'OPS-03 request run ID (required for build)'
+        type: string
       ops01_release_approved:
         description: 'OPS-01: final planned work and QA complete; manual Play release approved'
         required: true
@@ -40,6 +46,7 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: read
+      actions: read
       id-token: write
     env:
       CI: '1'
@@ -119,6 +126,14 @@ jobs:
           python3 tools/ci/play_publish.py preflight \
             "${track_args[@]}" \
             --report "$RUNNER_TEMP/push-office-artifacts/preflight.json"
+
+      - name: Verify exact OPS-03 receipt, current main and final QA
+        if: inputs.mode == 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
+          REQUEST_RUN_ID: ${{ inputs.request_run_id }}
+        run: python3 tools/ci/check_build_request.py
 
       - name: Check private signing settings before building
         if: steps.request.outputs.mode != 'check'
@@ -207,6 +222,14 @@ jobs:
             '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g' \
             -Pkotlin.compiler.execution.strategy=in-process \
             -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
+
+      - name: Verify exact OPS-03 receipt, current main and final QA
+        if: inputs.mode == 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_MAIN_SHA: ${{ inputs.expected_main_sha }}
+          REQUEST_RUN_ID: ${{ inputs.request_run_id }}
+        run: python3 tools/ci/check_build_request.py
 
       - name: Sign and verify APK and AAB with the approved upload key
         if: steps.request.outputs.mode != 'check'
