@@ -49,7 +49,7 @@ function accessPrompts(email?:string) {
   return {
     login:{
       title:'Google로 로그인할까요?',
-      message:'선택한 Google 계정의 이름, 이메일, 계정 식별자로 로그인해요. 처음 로그인하면 Push Office 계정이 만들어져요. 캘린더 접근은 별도로 선택할 수 있어요. 로그인하지 않아도 기기 일정과 메모를 사용할 수 있어요.',
+      message:'선택한 Google 계정의 이름, 이메일, 계정 식별자로 로그인해요. 처음 로그인하면 알림로그 계정이 만들어져요. 캘린더 접근은 별도로 선택할 수 있어요. 로그인하지 않아도 기기 일정과 메모를 사용할 수 있어요.',
       confirmLabel:'동의하고 로그인',cancelLabel:'기기에서만 사용',
     },
     read:{
@@ -278,13 +278,13 @@ export function GoogleAccountPanel() {
       confirmLabel:'연결 해제',cancelLabel:'취소',
     },
     deleteRequest:{
-      title:'Push Office 계정 삭제 요청',
+      title:'알림로그 계정 삭제 요청',
       message:'로그인한 이메일로 운영자에게 삭제를 요청할 수 있어요. 본인 확인을 위해 비밀번호나 인증 코드를 보내지 마세요.\n\n메일 앱에서 직접 보내야 요청이 접수돼요. 요청만으로 Google 계정, Google에 보낸 일정이나 기기 기록이 삭제되지는 않아요.',
       confirmLabel:'메일 작성',cancelLabel:'취소',
     },
     logout:{
       title:'로그아웃할까요?',
-      message:'이 기기에서 로그아웃하고 캘린더 조회와 전송을 중단합니다. Push Office 계정과 저장한 일정은 그대로 남아요. Google 권한도 철회하려면 먼저 캘린더 연결을 해제해 주세요.',
+      message:'이 기기에서 로그아웃하고 캘린더 조회와 전송을 중단합니다. 알림로그 계정과 저장한 일정은 그대로 남아요. Google 권한도 철회하려면 먼저 캘린더 연결을 해제해 주세요.',
       confirmLabel:'로그아웃',cancelLabel:'취소',
     },
   };
@@ -292,7 +292,7 @@ export function GoogleAccountPanel() {
   useEffect(()=>{setPanel(null);setMailUnavailable(false);},[account?.uid,account?.subject]);
   return <View style={{gap:uiSpacing.sm}}>
     <SettingsGroup icon="person-outline" title={account?.name || '이 기기에서 사용 중'} description={account?.email || '로그인하면 Google 캘린더를 연결할 수 있어요.'}>
-      {!account?<SettingsActionRow icon="logo-google" title="Google로 로그인" description="처음 로그인하면 Push Office 계정이 만들어져요." busy={busy} onPress={()=>setPanel('login')} />:<>
+      {!account?<SettingsActionRow icon="logo-google" title="Google로 로그인" description="처음 로그인하면 알림로그 계정이 만들어져요." busy={busy} onPress={()=>setPanel('login')} />:<>
         <SettingsToggleRow icon="calendar-outline" title="Google 일정 읽기"
           description={connected?details:'Google 일정을 달력에 함께 표시합니다.'}
           value={!!connected} disabled={busy} onValueChange={enabled=>setPanel(enabled?'read':'disconnect')} />

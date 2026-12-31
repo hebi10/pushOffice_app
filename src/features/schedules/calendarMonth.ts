@@ -2,6 +2,13 @@ export type MonthSpan = { key: string; start: string; last: string; google: bool
 export type MonthBand = { left: boolean; right: boolean; google: boolean };
 export type MonthCell = { lanes: (MonthBand | null)[]; overflow: number };
 
+export function monthCountLabel(total: number, cell?: MonthCell) {
+  const more = cell?.overflow ?? 0;
+  return more > 0
+    ? `총 ${total}건, ${total - more}건 표시, ${more}건 더 보기`
+    : `총 ${total}건`;
+}
+
 export function lastOccupiedMillis(start: number, end?: number) {
   return end !== undefined && end > start ? end - 1 : start;
 }

@@ -88,7 +88,7 @@ class ReminderReceiver : BroadcastReceiver() {
     // Hide schedule titles and locations on lock screens configured to hide sensitive content.
     builder.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(
       Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
-        .setContentTitle("Push Office").setContentText("일정 알림이 있습니다.").build())
+        .setContentTitle("알림로그").setContentText("일정 알림이 있습니다.").build())
     val agenda = kind == InboxAgendaSettings.KIND
     val launch = if (agenda) ReminderNotifications.inboxAgendaIntent(context)
       else ReminderNotifications.openIntent(context, if (canSnooze) id else null, occurrence)
