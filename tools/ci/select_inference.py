@@ -3,28 +3,10 @@ import os
 from pathlib import PurePosixPath
 import subprocess
 
-MODELS = [
-    {
-        "id": "qwen3-06",
-        "repo": "litert-community/Qwen3-0.6B",
-        "file": "Qwen3-0.6B.litertlm"
-    },
-    {
-        "id": "qwen35-08",
-        "repo": "litert-community/Qwen3.5-0.8B",
-        "file": "Qwen3.5-0.8B_int8.litertlm"
-    },
-    {
-        "id": "qwen35-2",
-        "repo": "litert-community/Qwen3.5-2B",
-        "file": "Qwen3.5-2B_int8.litertlm"
-    },
-    {
-        "id": "gemma4-e2b",
-        "repo": "litert-community/gemma-4-E2B-it-litert-lm",
-        "file": "gemma-4-E2B-it.litertlm"
-    }
-]
+from verify_litert_remote import MODELS as APPROVED, REVISIONS
+
+MODELS = [dict(id=key, repo=entry[0], file=entry[1], revision=REVISIONS[key])
+          for key, entry in APPROVED.items()]
 
 
 def select(files):

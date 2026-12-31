@@ -48,15 +48,17 @@ jobs:
           HF_HUB_DISABLE_TELEMETRY: "1"
         run: |
           mkdir -p actual-model
-          hf download litert-community/Qwen3-0.6B Qwen3-0.6B.litertlm --local-dir actual-model
+          revision="$(python tools/ci/verify_litert_remote.py revision qwen3-06)"
+          hf download litert-community/Qwen3-0.6B Qwen3-0.6B.litertlm --revision "$revision" --local-dir actual-model
           python tools/ci/verify_litert_remote.py digest qwen3-06 actual-model/Qwen3-0.6B.litertlm
 
       - name: Test plain HTTPS redirect download used by Android DownloadManager
         id: direct_http
         run: |
+          revision="$(python tools/ci/verify_litert_remote.py revision qwen3-06)"
           curl --fail --location --retry 2 --max-time 600 --silent --show-error \
             --output actual-model/direct-qwen3-0.6b.litertlm \
-            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
+            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/$revision/Qwen3-0.6B.litertlm"
           test "$(stat -c%s actual-model/direct-qwen3-0.6b.litertlm)" -eq 613722264
           test "$(sha256sum actual-model/direct-qwen3-0.6b.litertlm | cut -d ' ' -f1)" = "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
           echo "Plain redirect HTTPS transfer: full 613722264 bytes, matching SHA256" > model-direct-http-check.txt
@@ -126,7 +128,8 @@ jobs:
           HF_HUB_DISABLE_TELEMETRY: "1"
         run: |
           mkdir -p actual-model
-          hf download "${{ matrix.repo }}" "${{ matrix.file }}" --local-dir actual-model
+          revision="$(python tools/ci/verify_litert_remote.py revision "${{ matrix.id }}")"
+          hf download "${{ matrix.repo }}" "${{ matrix.file }}" --revision "$revision" --local-dir actual-model
           python tools/ci/verify_litert_remote.py digest "${{ matrix.id }}" "actual-model/${{ matrix.file }}"
       - name: Attempt real LiteRT-LM CPU inference on full model
         id: inference
@@ -156,3 +159,4 @@ jobs:
             model-korean-test.json
           if-no-files-found: warn
           retention-days: 14
+

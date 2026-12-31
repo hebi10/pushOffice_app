@@ -14,6 +14,8 @@ class AiModelCatalogTest {
     AiModelCatalog.models.drop(1).forEach { model ->
       assertTrue(model.downloadUrl!!.startsWith("https://huggingface.co/litert-community/"))
       assertTrue(model.downloadUrl!!.endsWith(".litertlm"))
+      assertTrue(requireNotNull(model.revision).matches(Regex("[0-9a-f]{40}")))
+      assertEquals("https://huggingface.co/${model.source}/resolve/${model.revision}/${model.file}", model.downloadUrl)
       assertTrue(model.approximateMb >= 500)
       assertTrue(model.minAvailableMb >= 1000)
       assertEquals("https://huggingface.co/" + model.source, model.sourceUrl)
