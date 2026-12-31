@@ -4,7 +4,7 @@ import type { FlatList } from 'react-native';
 import { showToast } from '@/src/components/ui/toast';
 import { archiveDestination, archiveRequests, archiveRoot, archiveScrollTarget, type Archive, type ArchiveRequest } from './ConversationNavigation';
 import { Inbox, type InboxSnapshot } from './native';
-import { shouldRecoverPosition } from './conversationPresentation';
+import { roomAnchorCheck, shouldRecoverPosition } from './conversationPresentation';
 import { usePendingArchive } from './useArchiveLaunch';
 
 type Jump = { screen: Archive; request: ArchiveRequest; retried: boolean };
@@ -99,16 +99,11 @@ export function useArchiveDestination<T>(
     let check: ReturnType<typeof setTimeout>;
     let checks = 0;
     const verify = () => {
-      const active = motion.current;
-      const sameGesture = gesture === active.gesture;
-      const displaced = sameGesture && shouldRecoverPosition(data.items, index, visibleIds.current, true);
-      if (displaced) scroll();
-      if (sameGesture && ++checks < 4 &&
-        (displaced || active.dragging || active.momentum || !visibleIds.current.size)) {
-        check = setTimeout(verify, 120);
-      } else {
-        relocating.current = false;
-      }
+      const decision = roomAnchorCheck(data.items, index, visibleIds.current, gesture, motion.current, ++checks);
+      if (decision.correct) scroll();
+      // Do not block edge reads while watching for late shifts in the same gesture.
+      if (decision.release) relocating.current = false;
+      if (decision.follow) check = setTimeout(verify, 120);
     };
     const settle = setTimeout(() => {
       align();
