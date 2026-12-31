@@ -77,10 +77,14 @@ export function useArchiveDestination<T>(
     if (index < 0 || ++attempts.current > 4) return;
     if (kind === 'jump') positioned.current = null;
     list.current?.scrollToOffset({offset: index * averageItemLength, animated: false});
-    timer.current = setTimeout(scroll, 90);
+    const gesture = motion.current.gesture;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (gesture === motion.current.gesture) scroll();
+    }, 90);
   }, [index, kind, list, scroll]);
   useLayoutEffect(() => {
-    if (pending || !ready || !trimmedId || index < 0) return;
+    if (pending || !ready || !data || !trimmedId || index < 0) return;
     // Adding or removing leading rows changes every offset. A stale native scroll event can
     // otherwise trigger another read against the replacement window before it has settled.
     relocating.current = true;
@@ -90,17 +94,34 @@ export function useArchiveDestination<T>(
       if (gesture === motion.current.gesture) scroll();
     };
     const frame = requestAnimationFrame(align);
+    // Android can finish the fling after both alignment requests. Verify actual rows
+    // before allowing a displaced page to trigger another read. Never chase a new drag.
+    let check: ReturnType<typeof setTimeout>;
+    let checks = 0;
+    const verify = () => {
+      const active = motion.current;
+      const sameGesture = gesture === active.gesture;
+      const displaced = sameGesture && shouldRecoverPosition(data.items, index, visibleIds.current, true);
+      if (displaced) scroll();
+      if (sameGesture && ++checks < 4 &&
+        (displaced || active.dragging || active.momentum || !visibleIds.current.size)) {
+        check = setTimeout(verify, 120);
+      } else {
+        relocating.current = false;
+      }
+    };
     const settle = setTimeout(() => {
       align();
-      relocating.current = false;
+      check = setTimeout(verify, 120);
     }, 170);
     return () => {
       relocating.current = false;
       cancelAnimationFrame(frame);
       clearTimeout(settle);
+      clearTimeout(check);
       clearTimeout(timer.current);
     };
-  }, [pending,ready,trimmedId,index,scroll]);
+  }, [pending,ready,data,trimmedId,index,scroll]);
   useEffect(() => {
     if (pending || !ready || trimmedId) return;
     if (kind === 'preserve' && checkId && data) {
