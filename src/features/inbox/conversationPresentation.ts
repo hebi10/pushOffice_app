@@ -60,6 +60,16 @@ export function shouldRecoverPosition(items: InboxItem[], anchor: number, visibl
   return Number.isFinite(distance) && distance > Math.max(10, 2 * visible.size);
 }
 
+/** A settled first frame can be followed by another Android layout pass. */
+export function roomAnchorCheck(items: InboxItem[], anchor: number, visible: ReadonlySet<string>,
+  gesture: number, motion: {gesture:number; dragging:boolean; momentum:boolean}, attempt: number) {
+  const same = gesture === motion.gesture;
+  const correct = same && shouldRecoverPosition(items, anchor, visible, true);
+  const follow = same && attempt < 4;
+  const settled = !correct && !motion.dragging && !motion.momentum && visible.size > 0;
+  return {correct, follow, release: settled || !follow};
+}
+
 export function edgeRequest(data: InboxSnapshot, direction: RoomEdge) {
   const older = direction === 'older';
   const boundary = data.items[older ? data.items.length - 1 : 0];

@@ -85,6 +85,23 @@ test('returning to recent messages or refreshing the window preserves the row al
   assert.equal(room.trimmedRoomAnchor(before,{...refreshed,settings:{enabled:false}},'94'),undefined);
   assert.equal(room.trimmedRoomAnchor(before,page(range(300,201),true,true),'94'),undefined);
 });
+test('a settled first check still catches a late Android page shift without chasing a new gesture',()=>{
+  const idle={gesture:4,dragging:false,momentum:false};
+  for(const [first,lo,hi,lateLo,lateHi] of [[131,100,107,74,81],[130,90,95,122,130]]){
+    const rows=page(range(first,first-99),true,true).items;
+    const anchor=rows.findIndex(row=>row.id===String(Math.floor((lo+hi)/2)));
+    const visible=(a,b)=>new Set(range(b,a).map(String));
+    const check=(ids,attempt,motion=idle)=>room.roomAnchorCheck(rows,anchor,ids,4,motion,attempt);
+    const shifted=visible(lateLo,lateHi);
+    assert.deepEqual(check(visible(lo,hi),1),{correct:false,follow:true,release:true});
+    assert.equal(check(shifted,2).correct,true);
+    assert.equal(check(visible(lo+7,hi+7),2).correct,false);
+    assert.deepEqual(check(shifted,2,{...idle,gesture:5}),{correct:false,follow:false,release:true});
+    assert.deepEqual(check(new Set(),4),{correct:false,follow:false,release:true});
+    assert.equal(check(shifted,4).follow,false);
+  }
+});
+
 test('prepending a newer page after a home jump uses the original visible ID',()=>{
   const before=page(range(60,31),true,true);
   const next=room.joinRoomPage(before,page(range(90,61),true,true),'newer');

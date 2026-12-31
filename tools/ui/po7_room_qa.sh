@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_HEAD_REF:-}" == codex/po7-chat-qa ]]
+[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_EVENT_NAME:-}" == pull_request ]]
+[[ "${GITHUB_REPOSITORY:-}" == hebi10/pushOffice_app && "${PO7_HEAD_REPO:-}" == "$GITHUB_REPOSITORY" ]]
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]
 

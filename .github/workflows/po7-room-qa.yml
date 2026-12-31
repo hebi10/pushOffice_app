@@ -2,7 +2,15 @@ name: Push Office PO7 chat QA
 
 on:
   pull_request:
-    types: [opened, synchronize]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/po7-room-qa.yml'
+      - 'app/(tabs)/chatHistory.tsx'
+      - 'src/features/chat/**'
+      - 'src/features/inbox/**'
+      - 'modules/push-office-native/android/src/**/Inbox*.kt'
+      - 'tools/ui/po7_room_qa.sh'
+      - 'tools/ui/inspect_room.py'
 
 permissions:
   contents: read
@@ -14,7 +22,7 @@ concurrency:
 
 jobs:
   room:
-    if: github.repository == 'hebi10/pushOffice_app' && github.head_ref == 'codex/po7-chat-qa' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.repository == 'hebi10/pushOffice_app' && github.event.pull_request.head.repo.full_name == github.repository
     name: Chat tests and API 35 device evidence
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -70,6 +78,7 @@ jobs:
       - name: Run the selected device tests and inspect the installed chat screen
         uses: reactivecircus/android-emulator-runner@v2
         env:
+          PO7_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PO7_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         with:
           api-level: 35

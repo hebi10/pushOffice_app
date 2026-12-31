@@ -7,6 +7,13 @@ on:
       - "tools/ci/run_android_ai_real_inference.sh"
       - "tools/ci/verify_android_ai_real_report.py"
       - "modules/push-office-native/android/src/androidTest/java/expo/modules/pushoffice/AiModelAndroidRealInferenceTest.kt"
+      - "modules/push-office-native/android/src/main/**/AiModel*.kt"
+      - "modules/push-office-native/android/src/main/**/PushOfficeNativeModule.kt"
+      - "modules/push-office-native/android/build.gradle"
+      - "app/ai-models.tsx"
+      - "src/features/ai/**"
+      - "tools/ci/select_inference.py"
+      - "tools/ci/verify_litert_remote.py"
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,26 +21,30 @@ concurrency:
   group: push-office-android-real-models-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      include: ${{ steps.models.outputs.include }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: models
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/ci/select_inference.py >> "$GITHUB_OUTPUT"
   android-real-model:
+    needs: scope
     name: Android real weight/SHA/CPU - ${{ matrix.id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 85
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - id: qwen3-06
-            repo: litert-community/Qwen3-0.6B
-            file: Qwen3-0.6B.litertlm
-          - id: qwen35-08
-            repo: litert-community/Qwen3.5-0.8B
-            file: Qwen3.5-0.8B_int8.litertlm
-          - id: qwen35-2
-            repo: litert-community/Qwen3.5-2B
-            file: Qwen3.5-2B_int8.litertlm
-          - id: gemma4-e2b
-            repo: litert-community/gemma-4-E2B-it-litert-lm
-            file: gemma-4-E2B-it.litertlm
+        include: ${{ fromJSON(needs.scope.outputs.include) }}
     env:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
@@ -56,9 +67,9 @@ jobs:
       - name: Download real pinned model bytes and verify host file SHA-256
         run: |
           python -m pip install "huggingface_hub[hf_xet]>=0.34,<2"
-          python tools/ci/verify_litert_remote.py metadata
+          python tools/ci/verify_litert_remote.py metadata "${{ matrix.id }}"
           mkdir -p actual-model
-          hf download "${{ matrix.repo }}" "${{ matrix.file }}" --local-dir actual-model
+          hf download "${{ matrix.repo }}" "${{ matrix.file }}" --revision "${{ matrix.revision }}" --local-dir actual-model
           python tools/ci/verify_litert_remote.py digest "${{ matrix.id }}" "actual-model/${{ matrix.file }}"
       - run: npx --no-install expo prebuild --platform android --clean --no-install
       - uses: actions/cache/restore@v4

@@ -4,7 +4,7 @@ import type { FlatList } from 'react-native';
 import { showToast } from '@/src/components/ui/toast';
 import { archiveDestination, archiveRequests, archiveRoot, archiveScrollTarget, type Archive, type ArchiveRequest } from './ConversationNavigation';
 import { Inbox, type InboxSnapshot } from './native';
-import { shouldRecoverPosition } from './conversationPresentation';
+import { roomAnchorCheck, shouldRecoverPosition } from './conversationPresentation';
 import { usePendingArchive } from './useArchiveLaunch';
 
 type Jump = { screen: Archive; request: ArchiveRequest; retried: boolean };
@@ -77,10 +77,14 @@ export function useArchiveDestination<T>(
     if (index < 0 || ++attempts.current > 4) return;
     if (kind === 'jump') positioned.current = null;
     list.current?.scrollToOffset({offset: index * averageItemLength, animated: false});
-    timer.current = setTimeout(scroll, 90);
+    const gesture = motion.current.gesture;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (gesture === motion.current.gesture) scroll();
+    }, 90);
   }, [index, kind, list, scroll]);
   useLayoutEffect(() => {
-    if (pending || !ready || !trimmedId || index < 0) return;
+    if (pending || !ready || !data || !trimmedId || index < 0) return;
     // Adding or removing leading rows changes every offset. A stale native scroll event can
     // otherwise trigger another read against the replacement window before it has settled.
     relocating.current = true;
@@ -90,17 +94,29 @@ export function useArchiveDestination<T>(
       if (gesture === motion.current.gesture) scroll();
     };
     const frame = requestAnimationFrame(align);
+    // Android can finish the fling after both alignment requests. Verify actual rows
+    // before allowing a displaced page to trigger another read. Never chase a new drag.
+    let check: ReturnType<typeof setTimeout>;
+    let checks = 0;
+    const verify = () => {
+      const decision = roomAnchorCheck(data.items, index, visibleIds.current, gesture, motion.current, ++checks);
+      if (decision.correct) scroll();
+      // Do not block edge reads while watching for late shifts in the same gesture.
+      if (decision.release) relocating.current = false;
+      if (decision.follow) check = setTimeout(verify, 120);
+    };
     const settle = setTimeout(() => {
       align();
-      relocating.current = false;
+      check = setTimeout(verify, 120);
     }, 170);
     return () => {
       relocating.current = false;
       cancelAnimationFrame(frame);
       clearTimeout(settle);
+      clearTimeout(check);
       clearTimeout(timer.current);
     };
-  }, [pending,ready,trimmedId,index,scroll]);
+  }, [pending,ready,data,trimmedId,index,scroll]);
   useEffect(() => {
     if (pending || !ready || trimmedId) return;
     if (kind === 'preserve' && checkId && data) {
